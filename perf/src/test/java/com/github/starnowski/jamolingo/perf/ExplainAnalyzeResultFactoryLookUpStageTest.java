@@ -1,16 +1,31 @@
 package com.github.starnowski.jamolingo.perf;
 
+import com.github.starnowski.jamolingo.junit5.MongoDocument;
+import com.github.starnowski.jamolingo.junit5.MongoSetup;
 import com.github.starnowski.jamolingo.junit5.QuarkusMongoDataLoaderExtension;
+import com.github.starnowski.jamolingo.junit5.SearchIndex;
+import com.mongodb.ExplainVerbosity;
+import com.mongodb.client.MongoClient;
+import com.mongodb.client.MongoCollection;
 import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
-import org.junit.jupiter.api.Disabled;
+import jakarta.inject.Inject;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.List;
+import org.bson.Document;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
-@Disabled
+// @Disabled
 @QuarkusTest
 @QuarkusTestResource(value = EmbeddedMongoResource.class, restrictToAnnotatedClass = true)
 @ExtendWith(QuarkusMongoDataLoaderExtension.class)
 public class ExplainAnalyzeResultFactoryLookUpStageTest {
+
+  private static final String TEST_DATABASE = "test_db";
+  private static final String TEST_COLLECTION = "docs";
+  @Inject MongoClient mongoClient;
 
   // test data
   // items (parent - child)
@@ -18,6 +33,51 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
   // item 2 -> parent item 1
   // item 3 -> parent item 1
   // item 4 -> parent item 1
+  // item 5 -> parent item 2
+  // item 6 -> parent item 4
+
+  //    @ParameterizedTest
+  //    @MethodSource("provideShouldResolveCorrectIndexValueAndReturnCorrectData")
+  @Test
+  @MongoSetup(
+      indexes = {
+        @SearchIndex(database = TEST_DATABASE, collection = TEST_COLLECTION, fieldName = "parent")
+      },
+      mongoDocuments = {
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = TEST_COLLECTION,
+            bsonFilePath = "data/lookup1.json")
+      })
+  public void shouldResolveCorrectIndexValueWhenIndexWasAdded(
+      //            List<Document> indexes,
+      //            String pipelineFilePath,
+      //            String expectedIndexValue,
+      //            String expectedResultsFilePath
+      ) throws IOException {
+    List<Document> pipeline =
+        Arrays.asList(
+            Document.parse(
+                """
+                {
+                    "$lookup": {
+                        "from": "%s",
+                                   "localField": "_id",
+                                   "foreignField": "parent",
+                                   "as": "children"
+                    }
+                }
+                """
+                    .formatted(TEST_COLLECTION)));
+
+    Document explain = getCollection().aggregate(pipeline).explain(ExplainVerbosity.QUERY_PLANNER);
+
+    System.out.println(explain.toJson());
+  }
+
+  private MongoCollection getCollection() {
+    return mongoClient.getDatabase(TEST_DATABASE).getCollection(TEST_COLLECTION);
+  }
 
   // test case
   // $match with _id equal 1 and $lookup "children" with index on parent

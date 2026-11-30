@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import com.github.starnowski.jamolingo.junit5.MongoDocument;
 import com.github.starnowski.jamolingo.junit5.MongoSetup;
 import com.github.starnowski.jamolingo.junit5.QuarkusMongoDataLoaderExtension;
+import com.mongodb.ExplainVerbosity;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoCollection;
 import io.quarkus.test.common.QuarkusTestResource;
@@ -713,7 +714,7 @@ class ExplainAnalyzeResultFactoryIndexMatchStageResolvingTest {
 
     // 2. Get Explain Plan
 
-    Document explain = getCollection().aggregate(pipeline).explain();
+    Document explain = getCollection().aggregate(pipeline).explain(ExplainVerbosity.QUERY_PLANNER);
 
     ExplainAnalyzeResultFactory tested = new ExplainAnalyzeResultFactory();
 
@@ -732,7 +733,8 @@ class ExplainAnalyzeResultFactoryIndexMatchStageResolvingTest {
     enhancedPipeline.add(new Document("$unset", "no_such_field_test"));
     // resolve index for enhanced pipeline
     String enhancedPipelineIndex =
-        resolveIndexStatus(getCollection().aggregate(enhancedPipeline).explain());
+        resolveIndexStatus(
+            getCollection().aggregate(enhancedPipeline).explain(ExplainVerbosity.QUERY_PLANNER));
     List<Document> actualResultsForEnhancedPipelineIndex = new ArrayList<>();
     getCollection().aggregate(enhancedPipeline).into(actualResultsForEnhancedPipelineIndex);
     // THEN
@@ -757,7 +759,8 @@ class ExplainAnalyzeResultFactoryIndexMatchStageResolvingTest {
               || "IXSCAN".equals(enhancedPipelineIndex));
 
       // Verify that raw index documents matches
-      Document explainEnhancedPipeline = getCollection().aggregate(enhancedPipeline).explain();
+      Document explainEnhancedPipeline =
+          getCollection().aggregate(enhancedPipeline).explain(ExplainVerbosity.QUERY_PLANNER);
       ExplainAnalyzeResult resultEnhancedPipeline = tested.build(explainEnhancedPipeline);
       Assertions.assertNotNull(result.getRawIndexDocuments());
       Assertions.assertFalse(result.getRawIndexDocuments().isEmpty());
