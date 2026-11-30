@@ -13,9 +13,12 @@ import jakarta.inject.Inject;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Stream;
 import org.bson.Document;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 // @Disabled
 @QuarkusTest
@@ -36,9 +39,54 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
   // item 5 -> parent item 2
   // item 6 -> parent item 4
 
-  //    @ParameterizedTest
-  //    @MethodSource("provideShouldResolveCorrectIndexValueAndReturnCorrectData")
-  @Test
+  public static Stream<Arguments> provideShouldResolveCorrectIndexValueWhenIndexWasAdded() {
+    return Stream.of(
+        // $match with _id equal 1 and $lookup "children" with index on parent
+        Arguments.of(
+            Arrays.asList(
+                Document.parse(
+                    """
+                {
+                    "$lookup": {
+                        "from": "%s",
+                                   "localField": "_id",
+                                   "foreignField": "parent",
+                                   "as": "children"
+                    }
+                }
+                """
+                        .formatted(TEST_COLLECTION))),
+            "FETCH + IXSCAN"),
+        // $match with _id equal 1 and $lookup "children" with index on parent and $lookup
+        Arguments.of(
+            Arrays.asList(
+                Document.parse(
+                    """
+                {
+                    "$match": {
+                        "_id": 1
+                    }
+                }
+                """
+                        .formatted(TEST_COLLECTION)),
+                Document.parse(
+                    """
+                {
+                    "$lookup": {
+                        "from": "%s",
+                                   "localField": "_id",
+                                   "foreignField": "parent",
+                                   "as": "children"
+                    }
+                }
+                """
+                        .formatted(TEST_COLLECTION))),
+            "FETCH + IXSCAN"));
+  }
+
+  @ParameterizedTest
+  @MethodSource("provideShouldResolveCorrectIndexValueWhenIndexWasAdded")
+  //  @Test
   @MongoSetup(
       indexes = {
         @SearchIndex(database = TEST_DATABASE, collection = TEST_COLLECTION, fieldName = "parent")
@@ -50,28 +98,11 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
             bsonFilePath = "data/lookup1.json")
       })
   public void shouldResolveCorrectIndexValueWhenIndexWasAdded(
-      //            List<Document> indexes,
-      //            String pipelineFilePath,
-      //            String expectedIndexValue,
-      //            String expectedResultsFilePath
-      ) throws IOException {
-    List<Document> pipeline =
-        Arrays.asList(
-            Document.parse(
-                """
-                {
-                    "$lookup": {
-                        "from": "%s",
-                                   "localField": "_id",
-                                   "foreignField": "parent",
-                                   "as": "children"
-                    }
-                }
-                """
-                    .formatted(TEST_COLLECTION)));
-
+      List<Document> pipeline, String expectedIndexValue) throws IOException {
+    // WHEN TODO
     Document explain = getCollection().aggregate(pipeline).explain(ExplainVerbosity.QUERY_PLANNER);
 
+    // THEN TODO
     System.out.println(explain.toJson());
   }
 
@@ -80,11 +111,9 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
   }
 
   // test case
-  // $match with _id equal 1 and $lookup "children" with index on parent
   // $match with _id equal 1 and $lookup "children" with no index on parent
   // $lookup "children" with index on parent
   // $lookup "children" with no index on parent
-  // $match with _id equal 1 and $lookup "children" with index on parent and $lookup
   // "children.children" with index on parent
   // $match with _id equal 1 and $lookup "children.children" with no index on parent
   // $lookup "children.children" with index on parent
