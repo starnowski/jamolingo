@@ -106,6 +106,26 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
     System.out.println(explain.toJson());
   }
 
+  @ParameterizedTest
+  @MethodSource("provideShouldResolveCorrectIndexValueWhenIndexWasAdded")
+  //  @Test
+  @MongoSetup(
+      indexes = {@SearchIndex(database = TEST_DATABASE, collection = TEST_COLLECTION)},
+      mongoDocuments = {
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = TEST_COLLECTION,
+            bsonFilePath = "data/lookup1.json")
+      })
+  public void shouldResolveCorrectIndexValueWhenIndexWasNotAdded(
+      List<Document> pipeline, String expectedIndexValue) throws IOException {
+    // WHEN TODO
+    Document explain = getCollection().aggregate(pipeline).explain(ExplainVerbosity.QUERY_PLANNER);
+
+    // THEN TODO
+    System.out.println(explain.toJson());
+  }
+
   private MongoCollection getCollection() {
     return mongoClient.getDatabase(TEST_DATABASE).getCollection(TEST_COLLECTION);
   }
