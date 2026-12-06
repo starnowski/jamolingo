@@ -41,7 +41,7 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
 
   public static Stream<Arguments> provideShouldResolveCorrectIndexValueWhenIndexWasAdded() {
     return Stream.of(
-        // $match with _id equal 1 and $lookup "children" with index on parent
+        // $lookup "children" with index on parent
         Arguments.of(
             Arrays.asList(
                 Document.parse(
@@ -49,9 +49,9 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
                 {
                     "$lookup": {
                         "from": "%s",
-                                   "localField": "_id",
-                                   "foreignField": "parent",
-                                   "as": "children"
+                        "localField": "_id",
+                        "foreignField": "parent",
+                        "as": "children"
                     }
                 }
                 """
@@ -60,7 +60,6 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
                 .addLookUpStageIndexAnalyzeResult(
                     DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
                         .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.FETCH_IXSCAN)
-                        .withAsField("parent")
                         .withLocalField("_id")
                         .withForeignField("parent")
                         .withStrategy("IndexedLoopJoin")
@@ -69,7 +68,7 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
                         .withIndexName("parent_1")
                         .build())
                 .build()),
-        // $match with _id equal 1 and $lookup "children" with index on parent and $lookup
+        // $match with _id equal 1 and $lookup "children" with index on parent
         Arguments.of(
             Arrays.asList(
                 Document.parse(
@@ -79,45 +78,23 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
                         "_id": 1
                     }
                 }
-                """
-                        .formatted(TEST_COLLECTION)),
+                """),
                 Document.parse(
                     """
                 {
                     "$lookup": {
                         "from": "%s",
-                                   "localField": "_id",
-                                   "foreignField": "parent",
-                                   "as": "children"
+                        "localField": "_id",
+                        "foreignField": "parent",
+                        "as": "children"
                     }
                 }
                 """
                         .formatted(TEST_COLLECTION))),
-            DefaultExplainAnalyzeLookupResult.builder().build()));
-  }
-
-  public static Stream<Arguments> provideShouldResolveCorrectIndexValueWhenIndexWasNotAdded() {
-    return Stream.of(
-        // $match with _id equal 1 and $lookup "children" with index on parent
-        Arguments.of(
-            Arrays.asList(
-                Document.parse(
-                    """
-                                {
-                                    "$lookup": {
-                                        "from": "%s",
-                                                   "localField": "_id",
-                                                   "foreignField": "parent",
-                                                   "as": "children"
-                                    }
-                                }
-                                """
-                        .formatted(TEST_COLLECTION))),
             DefaultExplainAnalyzeLookupResult.builder()
                 .addLookUpStageIndexAnalyzeResult(
                     DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
-                        .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.COLLSCAN)
-                        .withAsField("parent")
+                        .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.FETCH_IXSCAN)
                         .withLocalField("_id")
                         .withForeignField("parent")
                         .withStrategy("IndexedLoopJoin")
@@ -125,42 +102,71 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
                         .withAsField("children")
                         .withIndexName("parent_1")
                         .build())
-                .build()),
-        // $match with _id equal 1 and $lookup "children" with index on parent and $lookup
+                .build()));
+  }
+
+  public static Stream<Arguments> provideShouldResolveCorrectIndexValueWhenIndexWasNotAdded() {
+    return Stream.of(
+        // $lookup "children" with no index on parent
         Arguments.of(
             Arrays.asList(
                 Document.parse(
                     """
-                                {
-                                    "$match": {
-                                        "_id": 1
-                                    }
-                                }
-                                """
-                        .formatted(TEST_COLLECTION)),
-                Document.parse(
-                    """
-                                {
-                                    "$lookup": {
-                                        "from": "%s",
-                                                   "localField": "_id",
-                                                   "foreignField": "parent",
-                                                   "as": "children"
-                                    }
-                                }
-                                """
+                {
+                    "$lookup": {
+                        "from": "%s",
+                        "localField": "_id",
+                        "foreignField": "parent",
+                        "as": "children"
+                    }
+                }
+                """
                         .formatted(TEST_COLLECTION))),
             DefaultExplainAnalyzeLookupResult.builder()
                 .addLookUpStageIndexAnalyzeResult(
                     DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
                         .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.COLLSCAN)
-                        .withAsField("parent")
                         .withLocalField("_id")
                         .withForeignField("parent")
-                        .withStrategy("IndexedLoopJoin")
+                        .withStrategy("HashJoin")
                         .withForeignCollection("test_db.docs")
                         .withAsField("children")
-                        .withIndexName("parent_1")
+                        .withIndexName(null)
+                        .build())
+                .build()),
+        // $match with _id equal 1 and $lookup "children" with no index on parent
+        Arguments.of(
+            Arrays.asList(
+                Document.parse(
+                    """
+                {
+                    "$match": {
+                        "_id": 1
+                    }
+                }
+                """),
+                Document.parse(
+                    """
+                {
+                    "$lookup": {
+                        "from": "%s",
+                        "localField": "_id",
+                        "foreignField": "parent",
+                        "as": "children"
+                    }
+                }
+                """
+                        .formatted(TEST_COLLECTION))),
+            DefaultExplainAnalyzeLookupResult.builder()
+                .addLookUpStageIndexAnalyzeResult(
+                    DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+                        .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.COLLSCAN)
+                        .withLocalField("_id")
+                        .withForeignField("parent")
+                        .withStrategy("HashJoin")
+                        .withForeignCollection("test_db.docs")
+                        .withAsField("children")
+                        .withIndexName(null)
                         .build())
                 .build()));
   }
