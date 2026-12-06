@@ -102,6 +102,147 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
                         .withAsField("children")
                         .withIndexName("parent_1")
                         .build())
+                .build()),
+        // Chained SBE $lookup: "children" followed by "grandchildren" with index on parent
+        Arguments.of(
+            Arrays.asList(
+                Document.parse(
+                    """
+                {
+                    "$lookup": {
+                        "from": "%s",
+                        "localField": "_id",
+                        "foreignField": "parent",
+                        "as": "children"
+                    }
+                }
+                """
+                        .formatted(TEST_COLLECTION)),
+                Document.parse(
+                    """
+                {
+                    "$lookup": {
+                        "from": "%s",
+                        "localField": "children._id",
+                        "foreignField": "parent",
+                        "as": "grandchildren"
+                    }
+                }
+                """
+                        .formatted(TEST_COLLECTION))),
+            DefaultExplainAnalyzeLookupResult.builder()
+                .addLookUpStageIndexAnalyzeResult(
+                    DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+                        .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.FETCH_IXSCAN)
+                        .withLocalField("_id")
+                        .withForeignField("parent")
+                        .withStrategy("IndexedLoopJoin")
+                        .withForeignCollection("test_db.docs")
+                        .withAsField("children")
+                        .withIndexName("parent_1")
+                        .build())
+                .addLookUpStageIndexAnalyzeResult(
+                    DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+                        .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.FETCH_IXSCAN)
+                        .withLocalField("children._id")
+                        .withForeignField("parent")
+                        .withStrategy("IndexedLoopJoin")
+                        .withForeignCollection("test_db.docs")
+                        .withAsField("grandchildren")
+                        .withIndexName("parent_1")
+                        .build())
+                .build()),
+        // $match with _id equal 1 and chained SBE $lookup ("children" + "parentDoc")
+        Arguments.of(
+            Arrays.asList(
+                Document.parse(
+                    """
+                {
+                    "$match": {
+                        "_id": 1
+                    }
+                }
+                """),
+                Document.parse(
+                    """
+                {
+                    "$lookup": {
+                        "from": "%s",
+                        "localField": "_id",
+                        "foreignField": "parent",
+                        "as": "children"
+                    }
+                }
+                """
+                        .formatted(TEST_COLLECTION)),
+                Document.parse(
+                    """
+                {
+                    "$lookup": {
+                        "from": "%s",
+                        "localField": "parent",
+                        "foreignField": "_id",
+                        "as": "parentDoc"
+                    }
+                }
+                """
+                        .formatted(TEST_COLLECTION))),
+            DefaultExplainAnalyzeLookupResult.builder()
+                .addLookUpStageIndexAnalyzeResult(
+                    DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+                        .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.FETCH_IXSCAN)
+                        .withLocalField("_id")
+                        .withForeignField("parent")
+                        .withStrategy("IndexedLoopJoin")
+                        .withForeignCollection("test_db.docs")
+                        .withAsField("children")
+                        .withIndexName("parent_1")
+                        .build())
+                .addLookUpStageIndexAnalyzeResult(
+                    DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+                        .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.FETCH_IXSCAN)
+                        .withLocalField("parent")
+                        .withForeignField("_id")
+                        .withStrategy("IndexedLoopJoin")
+                        .withForeignCollection("test_db.docs")
+                        .withAsField("parentDoc")
+                        .withIndexName("_id_")
+                        .build())
+                .build()),
+        // $cursor-nested SBE $lookup followed by $addFields with index on parent
+        Arguments.of(
+            Arrays.asList(
+                Document.parse(
+                    """
+                {
+                    "$lookup": {
+                        "from": "%s",
+                        "localField": "_id",
+                        "foreignField": "parent",
+                        "as": "children"
+                    }
+                }
+                """
+                        .formatted(TEST_COLLECTION)),
+                Document.parse(
+                    """
+                {
+                    "$addFields": {
+                        "extra": 1
+                    }
+                }
+                """)),
+            DefaultExplainAnalyzeLookupResult.builder()
+                .addLookUpStageIndexAnalyzeResult(
+                    DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+                        .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.FETCH_IXSCAN)
+                        .withLocalField("_id")
+                        .withForeignField("parent")
+                        .withStrategy("IndexedLoopJoin")
+                        .withForeignCollection("test_db.docs")
+                        .withAsField("children")
+                        .withIndexName("parent_1")
+                        .build())
                 .build()));
   }
 
@@ -168,12 +309,374 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
                         .withAsField("children")
                         .withIndexName(null)
                         .build())
+                .build()),
+        // Chained SBE $lookup: "children" followed by "grandchildren" with no index on parent
+        Arguments.of(
+            Arrays.asList(
+                Document.parse(
+                    """
+                {
+                    "$lookup": {
+                        "from": "%s",
+                        "localField": "_id",
+                        "foreignField": "parent",
+                        "as": "children"
+                    }
+                }
+                """
+                        .formatted(TEST_COLLECTION)),
+                Document.parse(
+                    """
+                {
+                    "$lookup": {
+                        "from": "%s",
+                        "localField": "children._id",
+                        "foreignField": "parent",
+                        "as": "grandchildren"
+                    }
+                }
+                """
+                        .formatted(TEST_COLLECTION))),
+            DefaultExplainAnalyzeLookupResult.builder()
+                .addLookUpStageIndexAnalyzeResult(
+                    DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+                        .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.COLLSCAN)
+                        .withLocalField("_id")
+                        .withForeignField("parent")
+                        .withStrategy("HashJoin")
+                        .withForeignCollection("test_db.docs")
+                        .withAsField("children")
+                        .withIndexName(null)
+                        .build())
+                .addLookUpStageIndexAnalyzeResult(
+                    DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+                        .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.COLLSCAN)
+                        .withLocalField("children._id")
+                        .withForeignField("parent")
+                        .withStrategy("HashJoin")
+                        .withForeignCollection("test_db.docs")
+                        .withAsField("grandchildren")
+                        .withIndexName(null)
+                        .build())
+                .build()),
+        // Mixed chained SBE $lookup: unindexed "children" + indexed "parentDoc" (_id_)
+        Arguments.of(
+            Arrays.asList(
+                Document.parse(
+                    """
+                {
+                    "$lookup": {
+                        "from": "%s",
+                        "localField": "_id",
+                        "foreignField": "parent",
+                        "as": "children"
+                    }
+                }
+                """
+                        .formatted(TEST_COLLECTION)),
+                Document.parse(
+                    """
+                {
+                    "$lookup": {
+                        "from": "%s",
+                        "localField": "parent",
+                        "foreignField": "_id",
+                        "as": "parentDoc"
+                    }
+                }
+                """
+                        .formatted(TEST_COLLECTION))),
+            DefaultExplainAnalyzeLookupResult.builder()
+                .addLookUpStageIndexAnalyzeResult(
+                    DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+                        .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.COLLSCAN)
+                        .withLocalField("_id")
+                        .withForeignField("parent")
+                        .withStrategy("HashJoin")
+                        .withForeignCollection("test_db.docs")
+                        .withAsField("children")
+                        .withIndexName(null)
+                        .build())
+                .addLookUpStageIndexAnalyzeResult(
+                    DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+                        .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.FETCH_IXSCAN)
+                        .withLocalField("parent")
+                        .withForeignField("_id")
+                        .withStrategy("IndexedLoopJoin")
+                        .withForeignCollection("test_db.docs")
+                        .withAsField("parentDoc")
+                        .withIndexName("_id_")
+                        .build())
+                .build()),
+        // $cursor-nested SBE $lookup followed by $addFields with no index on parent
+        Arguments.of(
+            Arrays.asList(
+                Document.parse(
+                    """
+                {
+                    "$lookup": {
+                        "from": "%s",
+                        "localField": "_id",
+                        "foreignField": "parent",
+                        "as": "children"
+                    }
+                }
+                """
+                        .formatted(TEST_COLLECTION)),
+                Document.parse(
+                    """
+                {
+                    "$addFields": {
+                        "extra": 1
+                    }
+                }
+                """)),
+            DefaultExplainAnalyzeLookupResult.builder()
+                .addLookUpStageIndexAnalyzeResult(
+                    DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+                        .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.COLLSCAN)
+                        .withLocalField("_id")
+                        .withForeignField("parent")
+                        .withStrategy("HashJoin")
+                        .withForeignCollection("test_db.docs")
+                        .withAsField("children")
+                        .withIndexName(null)
+                        .build())
                 .build()));
+  }
+
+  public static Stream<Arguments>
+      provideShouldResolveCorrectIndexValueWithExecutionStatsWhenIndexWasAdded() {
+    Document nestedChildrenLookup =
+        Document.parse(
+            """
+            {
+                "$lookup": {
+                    "from": "%s",
+                    "localField": "_id",
+                    "foreignField": "parent",
+                    "pipeline": [
+                        {
+                            "$lookup": {
+                                "from": "%s",
+                                "localField": "_id",
+                                "foreignField": "parent",
+                                "as": "children"
+                            }
+                        }
+                    ],
+                    "as": "children"
+                }
+            }
+            """
+                .formatted(TEST_COLLECTION, TEST_COLLECTION));
+
+    Document matchIdOne = Document.parse("{\"$match\": {\"_id\": 1}}");
+    // MongoDB 6.0 only flushes execution stats for a $lookup stage with absorbed $unwind when the
+    // sub-cursor closes on a subsequent outer document, so match two documents for that case.
+    Document matchIdOneAndTwo = Document.parse("{\"$match\": {\"_id\": {\"$in\": [1, 2]}}}");
+    Document childrenLookup =
+        Document.parse(
+            """
+            {
+                "$lookup": {
+                    "from": "%s",
+                    "localField": "_id",
+                    "foreignField": "parent",
+                    "as": "children"
+                }
+            }
+            """
+                .formatted(TEST_COLLECTION));
+    Document unwindChildren =
+        Document.parse(
+            "{\"$unwind\": {\"path\": \"$children\", \"preserveNullAndEmptyArrays\": true}}");
+    Document grandChildrenLookup =
+        Document.parse(
+            """
+            {
+                "$lookup": {
+                    "from": "%s",
+                    "localField": "children._id",
+                    "foreignField": "parent",
+                    "as": "children.children"
+                }
+            }
+            """
+                .formatted(TEST_COLLECTION));
+
+    ExplainAnalyzeLookupResult expectedNested =
+        DefaultExplainAnalyzeLookupResult.builder()
+            .addLookUpStageIndexAnalyzeResult(
+                DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+                    .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.FETCH_IXSCAN)
+                    .withLocalField("_id")
+                    .withForeignField("parent")
+                    .withStrategy(null)
+                    .withForeignCollection("test_db.docs")
+                    .withAsField("children")
+                    .withIndexName("parent_1")
+                    .build())
+            .build();
+
+    ExplainAnalyzeLookupResult expectedUnwoundChained =
+        DefaultExplainAnalyzeLookupResult.builder()
+            .addLookUpStageIndexAnalyzeResult(
+                DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+                    .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.FETCH_IXSCAN)
+                    .withLocalField("_id")
+                    .withForeignField("parent")
+                    .withStrategy(null)
+                    .withForeignCollection("test_db.docs")
+                    .withAsField("children")
+                    .withIndexName("parent_1")
+                    .build())
+            .addLookUpStageIndexAnalyzeResult(
+                DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+                    .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.FETCH_IXSCAN)
+                    .withLocalField("children._id")
+                    .withForeignField("parent")
+                    .withStrategy(null)
+                    .withForeignCollection("test_db.docs")
+                    .withAsField("children.children")
+                    .withIndexName("parent_1")
+                    .build())
+            .build();
+
+    return Stream.of(
+        // Nested $lookup "children.children" via sub-pipeline with index on parent
+        Arguments.of(Arrays.asList(nestedChildrenLookup), expectedNested),
+        // $match with _id equal 1 and nested $lookup "children.children" via sub-pipeline with
+        // index on parent
+        Arguments.of(Arrays.asList(matchIdOne, nestedChildrenLookup), expectedNested),
+        // $lookup "children" + $unwind + $lookup "children.children" with index on parent
+        Arguments.of(
+            Arrays.asList(childrenLookup, unwindChildren, grandChildrenLookup),
+            expectedUnwoundChained),
+        // $match with _id in [1, 2] and $lookup "children" + $unwind + $lookup "children.children"
+        // with index on parent
+        Arguments.of(
+            Arrays.asList(matchIdOneAndTwo, childrenLookup, unwindChildren, grandChildrenLookup),
+            expectedUnwoundChained));
+  }
+
+  public static Stream<Arguments>
+      provideShouldResolveCorrectIndexValueWithExecutionStatsWhenIndexWasNotAdded() {
+    Document nestedChildrenLookup =
+        Document.parse(
+            """
+            {
+                "$lookup": {
+                    "from": "%s",
+                    "localField": "_id",
+                    "foreignField": "parent",
+                    "pipeline": [
+                        {
+                            "$lookup": {
+                                "from": "%s",
+                                "localField": "_id",
+                                "foreignField": "parent",
+                                "as": "children"
+                            }
+                        }
+                    ],
+                    "as": "children"
+                }
+            }
+            """
+                .formatted(TEST_COLLECTION, TEST_COLLECTION));
+
+    Document matchIdOne = Document.parse("{\"$match\": {\"_id\": 1}}");
+    // MongoDB 6.0 only flushes execution stats for a $lookup stage with absorbed $unwind when the
+    // sub-cursor closes on a subsequent outer document, so match two documents for that case.
+    Document matchIdOneAndTwo = Document.parse("{\"$match\": {\"_id\": {\"$in\": [1, 2]}}}");
+    Document childrenLookup =
+        Document.parse(
+            """
+            {
+                "$lookup": {
+                    "from": "%s",
+                    "localField": "_id",
+                    "foreignField": "parent",
+                    "as": "children"
+                }
+            }
+            """
+                .formatted(TEST_COLLECTION));
+    Document unwindChildren =
+        Document.parse(
+            "{\"$unwind\": {\"path\": \"$children\", \"preserveNullAndEmptyArrays\": true}}");
+    Document grandChildrenLookup =
+        Document.parse(
+            """
+            {
+                "$lookup": {
+                    "from": "%s",
+                    "localField": "children._id",
+                    "foreignField": "parent",
+                    "as": "children.children"
+                }
+            }
+            """
+                .formatted(TEST_COLLECTION));
+
+    ExplainAnalyzeLookupResult expectedNested =
+        DefaultExplainAnalyzeLookupResult.builder()
+            .addLookUpStageIndexAnalyzeResult(
+                DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+                    .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.COLLSCAN)
+                    .withLocalField("_id")
+                    .withForeignField("parent")
+                    .withStrategy(null)
+                    .withForeignCollection("test_db.docs")
+                    .withAsField("children")
+                    .withIndexName(null)
+                    .build())
+            .build();
+
+    ExplainAnalyzeLookupResult expectedUnwoundChained =
+        DefaultExplainAnalyzeLookupResult.builder()
+            .addLookUpStageIndexAnalyzeResult(
+                DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+                    .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.COLLSCAN)
+                    .withLocalField("_id")
+                    .withForeignField("parent")
+                    .withStrategy(null)
+                    .withForeignCollection("test_db.docs")
+                    .withAsField("children")
+                    .withIndexName(null)
+                    .build())
+            .addLookUpStageIndexAnalyzeResult(
+                DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+                    .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.COLLSCAN)
+                    .withLocalField("children._id")
+                    .withForeignField("parent")
+                    .withStrategy(null)
+                    .withForeignCollection("test_db.docs")
+                    .withAsField("children.children")
+                    .withIndexName(null)
+                    .build())
+            .build();
+
+    return Stream.of(
+        // Nested $lookup "children.children" via sub-pipeline with no index on parent
+        Arguments.of(Arrays.asList(nestedChildrenLookup), expectedNested),
+        // $match with _id equal 1 and nested $lookup "children.children" via sub-pipeline with no
+        // index on parent
+        Arguments.of(Arrays.asList(matchIdOne, nestedChildrenLookup), expectedNested),
+        // $lookup "children" + $unwind + $lookup "children.children" with no index on parent
+        Arguments.of(
+            Arrays.asList(childrenLookup, unwindChildren, grandChildrenLookup),
+            expectedUnwoundChained),
+        // $match with _id in [1, 2] and $lookup "children" + $unwind + $lookup "children.children"
+        // with no index on parent
+        Arguments.of(
+            Arrays.asList(matchIdOneAndTwo, childrenLookup, unwindChildren, grandChildrenLookup),
+            expectedUnwoundChained));
   }
 
   @ParameterizedTest
   @MethodSource("provideShouldResolveCorrectIndexValueWhenIndexWasAdded")
-  //  @Test
   @MongoSetup(
       indexes = {
         @SearchIndex(database = TEST_DATABASE, collection = TEST_COLLECTION, fieldName = "parent")
@@ -187,28 +690,11 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
   public void shouldResolveCorrectIndexValueWhenIndexWasAdded(
       List<Document> pipeline, ExplainAnalyzeLookupResult explainAnalyzeLookupResult)
       throws IOException {
-    test(pipeline, explainAnalyzeLookupResult);
-  }
-
-  private void test(
-      List<Document> pipeline, ExplainAnalyzeLookupResult explainAnalyzeLookupResult) {
-    // GIVEN TODO
-    Document explain = getCollection().aggregate(pipeline).explain(ExplainVerbosity.QUERY_PLANNER);
-    ExplainAnalyzeResultFactory tested = new ExplainAnalyzeResultFactory();
-
-    // WHEN
-    ExplainAnalyzeLookupResult current = tested.resolveLookUpIndexes(explain);
-
-    // THEN TODO
-    System.out.println(explain.toJson());
-    Assertions.assertEquals(
-        explainAnalyzeLookupResult.getLookUpStagesIndexAnalyzeResults(),
-        current.getLookUpStagesIndexAnalyzeResults());
+    test(pipeline, explainAnalyzeLookupResult, ExplainVerbosity.QUERY_PLANNER);
   }
 
   @ParameterizedTest
   @MethodSource("provideShouldResolveCorrectIndexValueWhenIndexWasNotAdded")
-  //  @Test
   @MongoSetup(
       indexes = {@SearchIndex(database = TEST_DATABASE, collection = TEST_COLLECTION)},
       mongoDocuments = {
@@ -220,19 +706,61 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
   public void shouldResolveCorrectIndexValueWhenIndexWasNotAdded(
       List<Document> pipeline, ExplainAnalyzeLookupResult explainAnalyzeLookupResult)
       throws IOException {
-    test(pipeline, explainAnalyzeLookupResult);
+    test(pipeline, explainAnalyzeLookupResult, ExplainVerbosity.QUERY_PLANNER);
+  }
+
+  @ParameterizedTest
+  @MethodSource("provideShouldResolveCorrectIndexValueWithExecutionStatsWhenIndexWasAdded")
+  @MongoSetup(
+      indexes = {
+        @SearchIndex(database = TEST_DATABASE, collection = TEST_COLLECTION, fieldName = "parent")
+      },
+      mongoDocuments = {
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = TEST_COLLECTION,
+            bsonFilePath = "data/lookup1.json")
+      })
+  public void shouldResolveCorrectIndexValueWithExecutionStatsWhenIndexWasAdded(
+      List<Document> pipeline, ExplainAnalyzeLookupResult explainAnalyzeLookupResult)
+      throws IOException {
+    test(pipeline, explainAnalyzeLookupResult, ExplainVerbosity.EXECUTION_STATS);
+  }
+
+  @ParameterizedTest
+  @MethodSource("provideShouldResolveCorrectIndexValueWithExecutionStatsWhenIndexWasNotAdded")
+  @MongoSetup(
+      indexes = {@SearchIndex(database = TEST_DATABASE, collection = TEST_COLLECTION)},
+      mongoDocuments = {
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = TEST_COLLECTION,
+            bsonFilePath = "data/lookup1.json")
+      })
+  public void shouldResolveCorrectIndexValueWithExecutionStatsWhenIndexWasNotAdded(
+      List<Document> pipeline, ExplainAnalyzeLookupResult explainAnalyzeLookupResult)
+      throws IOException {
+    test(pipeline, explainAnalyzeLookupResult, ExplainVerbosity.EXECUTION_STATS);
+  }
+
+  private void test(
+      List<Document> pipeline,
+      ExplainAnalyzeLookupResult explainAnalyzeLookupResult,
+      ExplainVerbosity verbosity) {
+    // GIVEN
+    Document explain = getCollection().aggregate(pipeline).explain(verbosity);
+    ExplainAnalyzeResultFactory tested = new ExplainAnalyzeResultFactory();
+
+    // WHEN
+    ExplainAnalyzeLookupResult current = tested.resolveLookUpIndexes(explain);
+
+    // THEN
+    Assertions.assertEquals(
+        explainAnalyzeLookupResult.getLookUpStagesIndexAnalyzeResults(),
+        current.getLookUpStagesIndexAnalyzeResults());
   }
 
   private MongoCollection getCollection() {
     return mongoClient.getDatabase(TEST_DATABASE).getCollection(TEST_COLLECTION);
   }
-
-  // test case
-  // $match with _id equal 1 and $lookup "children" with no index on parent
-  // $lookup "children" with index on parent
-  // $lookup "children" with no index on parent
-  // "children.children" with index on parent
-  // $match with _id equal 1 and $lookup "children.children" with no index on parent
-  // $lookup "children.children" with index on parent
-  // $lookup "children.children" with no index on parent
 }
