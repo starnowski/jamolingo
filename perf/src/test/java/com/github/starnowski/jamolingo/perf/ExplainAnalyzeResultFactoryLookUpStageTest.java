@@ -84,6 +84,51 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
             "FETCH + IXSCAN"));
   }
 
+  public static Stream<Arguments> provideShouldResolveCorrectIndexValueWhenIndexWasNotAdded() {
+    return Stream.of(
+        // $match with _id equal 1 and $lookup "children" with index on parent
+        Arguments.of(
+            Arrays.asList(
+                Document.parse(
+                    """
+                                {
+                                    "$lookup": {
+                                        "from": "%s",
+                                                   "localField": "_id",
+                                                   "foreignField": "parent",
+                                                   "as": "children"
+                                    }
+                                }
+                                """
+                        .formatted(TEST_COLLECTION))),
+            "FETCH + IXSCAN"),
+        // $match with _id equal 1 and $lookup "children" with index on parent and $lookup
+        Arguments.of(
+            Arrays.asList(
+                Document.parse(
+                    """
+                                {
+                                    "$match": {
+                                        "_id": 1
+                                    }
+                                }
+                                """
+                        .formatted(TEST_COLLECTION)),
+                Document.parse(
+                    """
+                                {
+                                    "$lookup": {
+                                        "from": "%s",
+                                                   "localField": "_id",
+                                                   "foreignField": "parent",
+                                                   "as": "children"
+                                    }
+                                }
+                                """
+                        .formatted(TEST_COLLECTION))),
+            "FETCH + IXSCAN"));
+  }
+
   @ParameterizedTest
   @MethodSource("provideShouldResolveCorrectIndexValueWhenIndexWasAdded")
   //  @Test
@@ -107,7 +152,7 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
   }
 
   @ParameterizedTest
-  @MethodSource("provideShouldResolveCorrectIndexValueWhenIndexWasAdded")
+  @MethodSource("provideShouldResolveCorrectIndexValueWhenIndexWasNotAdded")
   //  @Test
   @MongoSetup(
       indexes = {@SearchIndex(database = TEST_DATABASE, collection = TEST_COLLECTION)},
