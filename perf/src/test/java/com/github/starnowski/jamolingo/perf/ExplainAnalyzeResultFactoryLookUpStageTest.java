@@ -20,7 +20,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
-// @Disabled
 @QuarkusTest
 @QuarkusTestResource(value = EmbeddedMongoResource.class, restrictToAnnotatedClass = true)
 @ExtendWith(QuarkusMongoDataLoaderExtension.class)
@@ -56,7 +55,19 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
                 }
                 """
                         .formatted(TEST_COLLECTION))),
-            "FETCH + IXSCAN"),
+            DefaultExplainAnalyzeLookupResult.builder()
+                .addLookUpStageIndexAnalyzeResult(
+                    DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+                        .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.FETCH_IXSCAN)
+                        .withAsField("parent")
+                        .withLocalField("_id")
+                        .withForeignField("parent")
+                        .withStrategy("IndexedLoopJoin")
+                        .withForeignCollection("test_db.docs")
+                        .withAsField("children")
+                        .withIndexName("parent_1")
+                        .build())
+                .build()),
         // $match with _id equal 1 and $lookup "children" with index on parent and $lookup
         Arguments.of(
             Arrays.asList(
@@ -81,7 +92,7 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
                 }
                 """
                         .formatted(TEST_COLLECTION))),
-            "FETCH + IXSCAN"));
+            DefaultExplainAnalyzeLookupResult.builder().build()));
   }
 
   public static Stream<Arguments> provideShouldResolveCorrectIndexValueWhenIndexWasNotAdded() {
@@ -101,7 +112,19 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
                                 }
                                 """
                         .formatted(TEST_COLLECTION))),
-            "FETCH + IXSCAN"),
+            DefaultExplainAnalyzeLookupResult.builder()
+                .addLookUpStageIndexAnalyzeResult(
+                    DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+                        .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.COLLSCAN)
+                        .withAsField("parent")
+                        .withLocalField("_id")
+                        .withForeignField("parent")
+                        .withStrategy("IndexedLoopJoin")
+                        .withForeignCollection("test_db.docs")
+                        .withAsField("children")
+                        .withIndexName("parent_1")
+                        .build())
+                .build()),
         // $match with _id equal 1 and $lookup "children" with index on parent and $lookup
         Arguments.of(
             Arrays.asList(
@@ -126,7 +149,19 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
                                 }
                                 """
                         .formatted(TEST_COLLECTION))),
-            "FETCH + IXSCAN"));
+            DefaultExplainAnalyzeLookupResult.builder()
+                .addLookUpStageIndexAnalyzeResult(
+                    DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+                        .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.COLLSCAN)
+                        .withAsField("parent")
+                        .withLocalField("_id")
+                        .withForeignField("parent")
+                        .withStrategy("IndexedLoopJoin")
+                        .withForeignCollection("test_db.docs")
+                        .withAsField("children")
+                        .withIndexName("parent_1")
+                        .build())
+                .build()));
   }
 
   @ParameterizedTest
