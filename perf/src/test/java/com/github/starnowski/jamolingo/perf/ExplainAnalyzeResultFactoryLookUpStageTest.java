@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
 import org.bson.Document;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -178,12 +179,25 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
             bsonFilePath = "data/lookup1.json")
       })
   public void shouldResolveCorrectIndexValueWhenIndexWasAdded(
-      List<Document> pipeline, String expectedIndexValue) throws IOException {
-    // WHEN TODO
+      List<Document> pipeline, ExplainAnalyzeLookupResult explainAnalyzeLookupResult)
+      throws IOException {
+    test(pipeline, explainAnalyzeLookupResult);
+  }
+
+  private void test(
+      List<Document> pipeline, ExplainAnalyzeLookupResult explainAnalyzeLookupResult) {
+    // GIVEN TODO
     Document explain = getCollection().aggregate(pipeline).explain(ExplainVerbosity.QUERY_PLANNER);
+    ExplainAnalyzeResultFactory tested = new ExplainAnalyzeResultFactory();
+
+    // WHEN
+    ExplainAnalyzeLookupResult current = tested.resolveLookUpIndexes(explain);
 
     // THEN TODO
     System.out.println(explain.toJson());
+    Assertions.assertEquals(
+        explainAnalyzeLookupResult.getLookUpStagesIndexAnalyzeResults(),
+        current.getLookUpStagesIndexAnalyzeResults());
   }
 
   @ParameterizedTest
@@ -198,12 +212,9 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
             bsonFilePath = "data/lookup1.json")
       })
   public void shouldResolveCorrectIndexValueWhenIndexWasNotAdded(
-      List<Document> pipeline, String expectedIndexValue) throws IOException {
-    // WHEN TODO
-    Document explain = getCollection().aggregate(pipeline).explain(ExplainVerbosity.QUERY_PLANNER);
-
-    // THEN TODO
-    System.out.println(explain.toJson());
+      List<Document> pipeline, ExplainAnalyzeLookupResult explainAnalyzeLookupResult)
+      throws IOException {
+    test(pipeline, explainAnalyzeLookupResult);
   }
 
   private MongoCollection getCollection() {

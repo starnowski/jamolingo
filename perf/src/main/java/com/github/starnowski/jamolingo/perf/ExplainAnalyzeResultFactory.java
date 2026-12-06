@@ -615,6 +615,10 @@ public class ExplainAnalyzeResultFactory {
     return excludedValues;
   }
 
+  public ExplainAnalyzeLookupResult resolveLookUpIndexes(Document explain) {
+    return null;
+  }
+
   private static final class ParsedRangeBound {
     private final BsonValue min;
     private final BsonValue max;
