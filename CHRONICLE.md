@@ -275,3 +275,66 @@ To make index match stage and raw index document resolution deterministic withou
 1. It locates the single `IXSCAN` stage of `queryPlanner.winningPlan` and checks whether it is a wildcard index scan (`isWildcardIndexScan`), identified by the presence of `"$_path"` in `keyPattern` or `indexBounds`.
 2. When `winningPlan` is a wildcard index scan and `queryPlanner.rejectedPlans` is non-empty, it inspects all candidate plans in `rejectedPlans` that have the same top-level stage (e.g., `"FETCH"`) and a single wildcard `IXSCAN` on the same `indexName`.
 3. Among `winningPlan` and those matching `rejectedPlans`, it deterministically selects the plan with the lexicographically smallest sort key (`buildWildcardIxscanSortKey`), constructed from the sorted non-`"$_path"` field names in `keyPattern` followed by the `IXSCAN` document's JSON representation as a tie-breaker.
+
+
+#### Why `ExplainVerbosity.EXECUTION_STATS` is required for `$lookup` index analysis on nested / classic-engine pipelines (e.g., `children.children`)
+
+In `ExplainAnalyzeResultFactoryLookUpStageTest` and `ExplainAnalyzeResultFactory#resolveLookUpIndexes(Document)`, MongoDB 6.0 uses two different execution engines for `$lookup` stages, which directly determines whether `ExplainVerbosity.QUERY_PLANNER` exposes lookup index usage or whether `ExplainVerbosity.EXECUTION_STATS` is required.
+
+##### 1. Slot-Based Execution Engine (SBE, `explainVersion: "2"`) — works with `QUERY_PLANNER`
+
+For simple equality `$lookup` stages (`from`, `localField`, `foreignField`, `as` without `pipeline`, `let`, or an absorbed `$unwind`), MongoDB 6.0 pushes `$lookup` down into SBE and plans the join up front. Under `ExplainVerbosity.QUERY_PLANNER`, `queryPlanner.winningPlan.queryPlan` (either top-level or inside `stages[0].$cursor.queryPlanner`) contains an `EQ_LOOKUP` node that explicitly reports the join strategy and index name:
+
+```json
+{
+  "stage": "EQ_LOOKUP",
+  "planNodeId": 2,
+  "foreignCollection": "test_db.docs",
+  "localField": "_id",
+  "foreignField": "parent",
+  "asField": "children",
+  "strategy": "IndexedLoopJoin",
+  "indexName": "parent_1",
+  "indexKeyPattern": { "parent": 1 }
+}
+```
+
+When no index exists on `parent`, SBE emits `"strategy": "HashJoin"` (or `"NestedLoopJoin"`) with no `indexName`.
+
+##### 2. Classic Aggregation Engine (`explainVersion: "1"`) — requires `EXECUTION_STATS`
+
+MongoDB 6.0 cannot push `$lookup` down to SBE when the stage uses a sub-`pipeline` (such as nested `children.children` lookups generated for multi-level OData `$expand` / navigation properties), uses `let`, or absorbs a following `$unwind` stage (`"unwinding"`). In these cases MongoDB falls back to the classic aggregation engine:
+
+1. **Dynamic per-document execution**: In the classic engine, the foreign-collection queries are planned and executed dynamically at runtime for each outer document rather than inside the outer `$cursor.queryPlanner`.
+2. **No lookup index metadata under `QUERY_PLANNER`**: Because `ExplainVerbosity.QUERY_PLANNER` does not execute the pipeline, MongoDB only echoes the `$lookup` stage definition in `stages[]`. The output is byte-for-byte identical whether or not the `parent_1` index exists:
+   ```json
+   {
+     "$lookup": {
+       "from": "docs",
+       "as": "children",
+       "localField": "_id",
+       "foreignField": "parent",
+       "let": {},
+       "pipeline": [
+         {
+           "$lookup": {
+             "from": "docs",
+             "localField": "_id",
+             "foreignField": "parent",
+             "as": "children"
+           }
+         }
+       ]
+     }
+   }
+   ```
+3. **Runtime telemetry under `EXECUTION_STATS`**: Running `explain(ExplainVerbosity.EXECUTION_STATS)` (or `ALL_PLANS_EXECUTION`) actually executes the stage and attaches runtime index statistics directly to each `$lookup` entry in `stages[]`:
+   - With `parent_1` index: `"totalDocsExamined": 7, "totalKeysExamined": 7, "collectionScans": 0, "indexesUsed": ["parent_1"]`
+   - Without `parent_1` index: `"totalDocsExamined": 66, "totalKeysExamined": 0, "collectionScans": 22, "indexesUsed": []`
+   - Note that for a nested `$lookup` with a sub-`pipeline`, MongoDB aggregates `indexesUsed` and `collectionScans` across both outer and inner lookups into that single top-level `$lookup` entry in `stages[]`.
+4. **MongoDB 6.0 absorbed-`$unwind` stats flushing quirk**: When a classic `$lookup` absorbs a following `$unwind` stage (`"unwinding": {"preserveNullAndEmptyArrays": true}`), MongoDB 6.0 only flushes a sub-cursor's `totalDocsExamined`, `collectionScans`, and `indexesUsed` counters when the sub-cursor closes upon receiving the next outer document. If an upstream `$match` passes only a single outer document (e.g., `{"_id": 1}`), those counters remain `0` / `[]` on the unwound `$lookup` stage even though documents were returned (`nReturned > 0`). Matching more than one outer document (e.g., `{"_id": {"$in": [1, 2]}}`) ensures MongoDB flushes the sub-cursor telemetry.
+
+##### 3. Handling in `ExplainAnalyzeResultFactory#resolveLookUpIndexes(Document)`
+
+- `ExplainAnalyzeResultFactory#resolveLookUpIndexes(Document)` supports both formats: it extracts SBE `EQ_LOOKUP` stages from `winningPlan.queryPlan` (top-level or under `$cursor`) in pipeline execution order, and also inspects classic `$lookup` stages in `stages[]` using `indexesUsed` and `collectionScans` when execution stats are present.
+- Because `ExplainVerbosity.EXECUTION_STATS` is a strict superset of `ExplainVerbosity.QUERY_PLANNER`, `EXECUTION_STATS` works for both SBE and classic `$lookup` pipelines, whereas `QUERY_PLANNER` is sufficient only for SBE-eligible `$lookup` pipelines.
