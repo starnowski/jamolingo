@@ -615,7 +615,213 @@ public class ExplainAnalyzeResultFactory {
     return excludedValues;
   }
 
+  /**
+   * Resolves index usage details for $lookup stages from the provided MongoDB explain document.
+   * Supports both Slot-Based Execution Engine (EQ_LOOKUP stages inside winningPlan.queryPlan,
+   * whether top-level or under $cursor) and classic engine ($lookup stages inside the stages array,
+   * including execution statistics such as indexesUsed and collectionScans when present).
+   *
+   * @param explain the MongoDB explain document
+   * @return an immutable ExplainAnalyzeLookupResult containing resolved lookup stage index details,
+   *     or an empty result when explain is null or contains no lookup stages
+   */
   public ExplainAnalyzeLookupResult resolveLookUpIndexes(Document explain) {
+    DefaultExplainAnalyzeLookupResult.Builder resultBuilder =
+        DefaultExplainAnalyzeLookupResult.builder();
+    if (explain == null) {
+      return resultBuilder.build();
+    }
+
+    Document queryPlanner = extractQueryPlanner(explain);
+    if (queryPlanner != null) {
+      Object winningPlanObj = queryPlanner.get("winningPlan");
+      if (winningPlanObj instanceof Document) {
+        Document winningPlan = (Document) winningPlanObj;
+        Object queryPlanObj = winningPlan.get("queryPlan");
+        Document rootPlan =
+            queryPlanObj instanceof Document ? (Document) queryPlanObj : winningPlan;
+        collectEqLookupStages(rootPlan, resultBuilder);
+      }
+    }
+
+    collectClassicLookupStages(explain, queryPlanner, resultBuilder);
+
+    return resultBuilder.build();
+  }
+
+  private Document extractQueryPlanner(Document explain) {
+    Object queryPlannerObj = explain.get("queryPlanner");
+    if (queryPlannerObj instanceof Document) {
+      return (Document) queryPlannerObj;
+    }
+    Object stagesObj = explain.get("stages");
+    if (stagesObj instanceof List<?>) {
+      for (Object stageObj : (List<?>) stagesObj) {
+        if (stageObj instanceof Document) {
+          Object cursorObj = ((Document) stageObj).get("$cursor");
+          if (cursorObj instanceof Document) {
+            Object cursorQueryPlannerObj = ((Document) cursorObj).get("queryPlanner");
+            if (cursorQueryPlannerObj instanceof Document) {
+              return (Document) cursorQueryPlannerObj;
+            }
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  private void collectEqLookupStages(
+      Document planNode, DefaultExplainAnalyzeLookupResult.Builder resultBuilder) {
+    if (planNode == null) {
+      return;
+    }
+
+    Object inputStageObj = planNode.get("inputStage");
+    if (inputStageObj instanceof Document) {
+      collectEqLookupStages((Document) inputStageObj, resultBuilder);
+    }
+
+    Object inputStagesObj = planNode.get("inputStages");
+    if (inputStagesObj instanceof List<?>) {
+      for (Object childStageObj : (List<?>) inputStagesObj) {
+        if (childStageObj instanceof Document) {
+          collectEqLookupStages((Document) childStageObj, resultBuilder);
+        }
+      }
+    }
+
+    Object outerStageObj = planNode.get("outerStage");
+    if (outerStageObj instanceof Document) {
+      collectEqLookupStages((Document) outerStageObj, resultBuilder);
+    }
+
+    Object innerStageObj = planNode.get("innerStage");
+    if (innerStageObj instanceof Document) {
+      collectEqLookupStages((Document) innerStageObj, resultBuilder);
+    }
+
+    if ("EQ_LOOKUP".equals(planNode.getString("stage"))) {
+      String strategy = planNode.getString("strategy");
+      String indexName = planNode.getString("indexName");
+      resultBuilder.addLookUpStageIndexAnalyzeResult(
+          DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+              .withIndexValue(resolveEqLookupIndexValue(strategy, indexName))
+              .withForeignCollection(planNode.getString("foreignCollection"))
+              .withLocalField(planNode.getString("localField"))
+              .withForeignField(planNode.getString("foreignField"))
+              .withAsField(planNode.getString("asField"))
+              .withStrategy(strategy)
+              .withIndexName(indexName)
+              .build());
+    }
+  }
+
+  private ExplainAnalyzeResult.HasIndexValue resolveEqLookupIndexValue(
+      String strategy, String indexName) {
+    if ((indexName != null && !indexName.isBlank())
+        || "IndexedLoopJoin".equals(strategy)
+        || "DynamicIndexedLoopJoin".equals(strategy)) {
+      return FETCH_IXSCAN;
+    }
+    if (strategy != null && !strategy.isBlank()) {
+      return COLLSCAN;
+    }
+    return null;
+  }
+
+  private void collectClassicLookupStages(
+      Document explain,
+      Document queryPlanner,
+      DefaultExplainAnalyzeLookupResult.Builder resultBuilder) {
+    Object stagesObj = explain.get("stages");
+    if (!(stagesObj instanceof List<?>)) {
+      return;
+    }
+
+    String dbName = resolveDatabaseName(explain, queryPlanner);
+    for (Object stageObj : (List<?>) stagesObj) {
+      if (!(stageObj instanceof Document)) {
+        continue;
+      }
+      Document stageDoc = (Document) stageObj;
+      Object lookupObj = stageDoc.get("$lookup");
+      if (!(lookupObj instanceof Document)) {
+        continue;
+      }
+      Document lookupDoc = (Document) lookupObj;
+      List<String> indexesUsed = extractIndexesUsed(stageDoc);
+      Number collectionScans =
+          stageDoc.get("collectionScans") instanceof Number
+              ? (Number) stageDoc.get("collectionScans")
+              : null;
+      String indexName = !indexesUsed.isEmpty() ? String.join(", ", indexesUsed) : null;
+
+      resultBuilder.addLookUpStageIndexAnalyzeResult(
+          DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+              .withIndexValue(resolveClassicLookupIndexValue(indexesUsed, collectionScans))
+              .withForeignCollection(qualifyCollectionName(dbName, lookupDoc.getString("from")))
+              .withLocalField(lookupDoc.getString("localField"))
+              .withForeignField(lookupDoc.getString("foreignField"))
+              .withAsField(lookupDoc.getString("as"))
+              .withStrategy(null)
+              .withIndexName(indexName)
+              .build());
+    }
+  }
+
+  private String resolveDatabaseName(Document explain, Document queryPlanner) {
+    Object commandObj = explain.get("command");
+    if (commandObj instanceof Document) {
+      String db = ((Document) commandObj).getString("$db");
+      if (db != null && !db.isBlank()) {
+        return db;
+      }
+    }
+    if (queryPlanner != null) {
+      String namespace = queryPlanner.getString("namespace");
+      if (namespace != null) {
+        int dotIndex = namespace.indexOf('.');
+        if (dotIndex > 0) {
+          return namespace.substring(0, dotIndex);
+        }
+      }
+    }
+    return null;
+  }
+
+  private String qualifyCollectionName(String dbName, String collectionName) {
+    if (collectionName == null) {
+      return null;
+    }
+    if (!collectionName.contains(".") && dbName != null && !dbName.isBlank()) {
+      return dbName + "." + collectionName;
+    }
+    return collectionName;
+  }
+
+  private List<String> extractIndexesUsed(Document stageDoc) {
+    Object indexesUsedObj = stageDoc.get("indexesUsed");
+    if (!(indexesUsedObj instanceof List<?>)) {
+      return Collections.emptyList();
+    }
+    List<String> result = new ArrayList<>();
+    for (Object item : (List<?>) indexesUsedObj) {
+      if (item instanceof String && !((String) item).isBlank()) {
+        result.add((String) item);
+      }
+    }
+    return result;
+  }
+
+  private ExplainAnalyzeResult.HasIndexValue resolveClassicLookupIndexValue(
+      List<String> indexesUsed, Number collectionScans) {
+    if (collectionScans != null && collectionScans.longValue() > 0) {
+      return COLLSCAN;
+    }
+    if (indexesUsed != null && !indexesUsed.isEmpty()) {
+      return FETCH_IXSCAN;
+    }
     return null;
   }
 
