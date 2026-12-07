@@ -201,6 +201,10 @@ public abstract class AbstractMongoDataLoaderExtension implements BeforeEachCall
                 Bson keys = resolveIndexKeys(searchIndex);
                 if (keys != null) {
                   IndexOptions indexOptions = resolveIndexOptions(searchIndex);
+                  if (!searchIndex.indexName().isBlank()) {
+                    // TODO Add tests
+                    indexOptions.name(searchIndex.indexName());
+                  }
                   collection.createIndex(keys, indexOptions);
                 }
               }

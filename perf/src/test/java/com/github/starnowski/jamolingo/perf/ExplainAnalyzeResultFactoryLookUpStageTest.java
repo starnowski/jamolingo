@@ -458,6 +458,12 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
     return provideMultiLevelClassicLookupArguments(null, null);
   }
 
+  public static Stream<Arguments>
+      provideShouldNotResolveIndexValueWithQueryPlannerButEnrichedIndexValuesByStaticAnalyzeWhenIndexWasAdded() {
+    return provideMultiLevelClassicLookupArguments(
+        ExplainAnalyzeResult.IndexValueRepresentation.FETCH_IXSCAN, "parent_index");
+  }
+
   private static Stream<Arguments> provideMultiLevelClassicLookupArguments(
       ExplainAnalyzeResult.HasIndexValue expectedIndexValue, String expectedIndexName) {
     Document nestedChildrenLookup =
@@ -867,6 +873,48 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
       List<Document> pipeline, ExplainAnalyzeLookupResult explainAnalyzeLookupResult)
       throws IOException {
     test(pipeline, explainAnalyzeLookupResult, ExplainVerbosity.QUERY_PLANNER);
+  }
+
+  @ParameterizedTest
+  @MethodSource(
+      "provideShouldNotResolveIndexValueWithQueryPlannerButEnrichedIndexValuesByStaticAnalyzeWhenIndexWasAdded")
+  @MongoSetup(
+      indexes = {
+        @SearchIndex(
+            database = TEST_DATABASE,
+            collection = TEST_COLLECTION,
+            fieldName = "parent",
+            indexName = "parent_index")
+      },
+      mongoDocuments = {
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = TEST_COLLECTION,
+            bsonFilePath = "data/lookup1.json")
+      })
+  public void
+      shouldNotResolveIndexValueWithQueryPlannerButEnrichedIndexValuesByStaticAnalyzeWhenIndexWasAdded(
+          List<Document> pipeline, ExplainAnalyzeLookupResult explainAnalyzeLookupResult)
+          throws IOException {
+    // TODO
+    // GIVEN
+    Document explain = getCollection().aggregate(pipeline).explain(ExplainVerbosity.QUERY_PLANNER);
+    ExplainAnalyzeResultFactory tested = new ExplainAnalyzeResultFactory();
+    System.out.println(explain.toJson());
+
+    // WHEN
+    ExplainAnalyzeLookupResult current = tested.resolveLookUpIndexes(explain);
+    current =
+        tested.tryEnrichLookUpIndexesByIndexDefinitions(
+            explain,
+            (database, collection, foreignField) -> {
+              return (Document) getCollection().listIndexes().iterator().next();
+            });
+
+    // THEN
+    Assertions.assertEquals(
+        explainAnalyzeLookupResult.getLookUpStagesIndexAnalyzeResults(),
+        current.getLookUpStagesIndexAnalyzeResults());
   }
 
   @ParameterizedTest

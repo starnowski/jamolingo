@@ -32,6 +32,8 @@ public @interface SearchIndex {
    */
   String fieldName() default "";
 
+  String indexName() default "";
+
   /**
    * The index direction or value associated with {@link #fieldName()}. Defaults to 1 (ascending).
    *

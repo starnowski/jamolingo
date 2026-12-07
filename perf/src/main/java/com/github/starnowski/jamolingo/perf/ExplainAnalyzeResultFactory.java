@@ -825,6 +825,17 @@ public class ExplainAnalyzeResultFactory {
     return null;
   }
 
+  public interface IndexDefinitionSupplier {
+
+    public Document findIndexDefinition(String database, String collection, String foreignField);
+  }
+
+  public ExplainAnalyzeLookupResult tryEnrichLookUpIndexesByIndexDefinitions(
+      Document explain, IndexDefinitionSupplier indexDefinitionSupplier) {
+    // TODO
+    return null;
+  }
+
   private static final class ParsedRangeBound {
     private final BsonValue min;
     private final BsonValue max;
