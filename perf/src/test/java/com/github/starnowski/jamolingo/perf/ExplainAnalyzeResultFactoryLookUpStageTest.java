@@ -852,6 +852,24 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
   }
 
   @ParameterizedTest
+  @MethodSource("provideShouldNotResolveIndexValueWithQueryPlannerWhenIndexWasAdded")
+  @MongoSetup(
+      indexes = {
+        @SearchIndex(database = TEST_DATABASE, collection = TEST_COLLECTION, fieldName = "parent")
+      },
+      mongoDocuments = {
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = TEST_COLLECTION,
+            bsonFilePath = "data/lookup1.json")
+      })
+  public void shouldNotResolveIndexValueWithQueryPlannerWhenIndexWasAdded(
+      List<Document> pipeline, ExplainAnalyzeLookupResult explainAnalyzeLookupResult)
+      throws IOException {
+    test(pipeline, explainAnalyzeLookupResult, ExplainVerbosity.QUERY_PLANNER);
+  }
+
+  @ParameterizedTest
   @MethodSource("provideShouldResolveCorrectIndexValueWithExecutionStatsWhenIndexWasNotAdded")
   @MongoSetup(
       indexes = {@SearchIndex(database = TEST_DATABASE, collection = TEST_COLLECTION)},
