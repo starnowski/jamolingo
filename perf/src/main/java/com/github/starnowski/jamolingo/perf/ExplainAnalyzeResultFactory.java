@@ -9,8 +9,15 @@ import org.bson.conversions.Bson;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** Factory for creating {@link ExplainAnalyzeResult} instances from MongoDB explain results. */
+/**
+ * Factory for creating {@link ExplainAnalyzeResult}, {@link ExplainAnalyzeLookupResult}, and {@link
+ * ExplainAnalyzeGraphLookupResult} instances from MongoDB explain outputs, including optional
+ * static index enrichment via {@link IndexDefinitionSupplier}.
+ */
 public class ExplainAnalyzeResultFactory {
+
+  /** Constructs a new ExplainAnalyzeResultFactory. */
+  public ExplainAnalyzeResultFactory() {}
 
   private static final Logger logger = LoggerFactory.getLogger(ExplainAnalyzeResultFactory.class);
 

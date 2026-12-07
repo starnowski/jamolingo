@@ -63,6 +63,9 @@ public class DefaultExplainAnalyzeLookupResult implements ExplainAnalyzeLookupRe
 
     private List<LookUpStageIndexAnalyzeResult> lookUpStagesIndexAnalyzeResults = new ArrayList<>();
 
+    /** Constructs a new empty Builder. */
+    public Builder() {}
+
     /**
      * Copies all properties from an existing DefaultExplainAnalyzeLookupResult instance.
      *
@@ -260,6 +263,9 @@ public class DefaultExplainAnalyzeLookupResult implements ExplainAnalyzeLookupRe
       private String asField;
       private String strategy;
       private String indexName;
+
+      /** Constructs a new empty Builder. */
+      public Builder() {}
 
       /**
        * Copies all properties from an existing DefaultLookUpStageIndexAnalyzeResult instance.
