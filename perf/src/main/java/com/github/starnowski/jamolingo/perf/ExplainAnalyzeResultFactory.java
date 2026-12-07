@@ -626,6 +626,30 @@ public class ExplainAnalyzeResultFactory {
    *     or an empty result when explain is null or contains no lookup stages
    */
   public ExplainAnalyzeLookupResult resolveLookUpIndexes(Document explain) {
+    return resolveLookUpIndexes(explain, null);
+  }
+
+  /**
+   * Resolves lookup stage index usage from the provided MongoDB explain document and attempts to
+   * statically enrich unresolved classic lookup stages (for example, explain outputs generated with
+   * ExplainVerbosity.QUERY_PLANNER where runtime execution stats are omitted) using index
+   * definitions supplied by the given IndexDefinitionSupplier. Already-resolved SBE EQ_LOOKUP
+   * stages and classic lookup stages with runtime execution statistics are preserved unchanged.
+   *
+   * @param explain the MongoDB explain document
+   * @param indexDefinitionSupplier supplier providing MongoDB index definitions for a database,
+   *     collection, and foreign field; may be null
+   * @return an immutable ExplainAnalyzeLookupResult containing resolved and statically enriched
+   *     lookup stage index details, or an empty result when explain is null or contains no lookup
+   *     stages
+   */
+  public ExplainAnalyzeLookupResult tryEnrichLookUpIndexesByIndexDefinitions(
+      Document explain, IndexDefinitionSupplier indexDefinitionSupplier) {
+    return resolveLookUpIndexes(explain, indexDefinitionSupplier);
+  }
+
+  private ExplainAnalyzeLookupResult resolveLookUpIndexes(
+      Document explain, IndexDefinitionSupplier indexDefinitionSupplier) {
     DefaultExplainAnalyzeLookupResult.Builder resultBuilder =
         DefaultExplainAnalyzeLookupResult.builder();
     if (explain == null) {
@@ -644,7 +668,7 @@ public class ExplainAnalyzeResultFactory {
       }
     }
 
-    collectClassicLookupStages(explain, queryPlanner, resultBuilder);
+    collectClassicLookupStages(explain, queryPlanner, indexDefinitionSupplier, resultBuilder);
 
     return resultBuilder.build();
   }
@@ -733,6 +757,7 @@ public class ExplainAnalyzeResultFactory {
   private void collectClassicLookupStages(
       Document explain,
       Document queryPlanner,
+      IndexDefinitionSupplier indexDefinitionSupplier,
       DefaultExplainAnalyzeLookupResult.Builder resultBuilder) {
     Object stagesObj = explain.get("stages");
     if (!(stagesObj instanceof List<?>)) {
@@ -755,11 +780,22 @@ public class ExplainAnalyzeResultFactory {
           stageDoc.get("collectionScans") instanceof Number
               ? (Number) stageDoc.get("collectionScans")
               : null;
+      ExplainAnalyzeResult.HasIndexValue indexValue =
+          resolveClassicLookupIndexValue(indexesUsed, collectionScans);
       String indexName = !indexesUsed.isEmpty() ? String.join(", ", indexesUsed) : null;
+
+      if (indexValue == null && indexDefinitionSupplier != null) {
+        List<String> enrichedIndexNames =
+            resolveEnrichedClassicLookupIndexNames(lookupDoc, dbName, indexDefinitionSupplier);
+        if (enrichedIndexNames != null && !enrichedIndexNames.isEmpty()) {
+          indexValue = FETCH_IXSCAN;
+          indexName = String.join(", ", enrichedIndexNames);
+        }
+      }
 
       resultBuilder.addLookUpStageIndexAnalyzeResult(
           DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
-              .withIndexValue(resolveClassicLookupIndexValue(indexesUsed, collectionScans))
+              .withIndexValue(indexValue)
               .withForeignCollection(qualifyCollectionName(dbName, lookupDoc.getString("from")))
               .withLocalField(lookupDoc.getString("localField"))
               .withForeignField(lookupDoc.getString("foreignField"))
@@ -768,6 +804,100 @@ public class ExplainAnalyzeResultFactory {
               .withIndexName(indexName)
               .build());
     }
+  }
+
+  private List<String> resolveEnrichedClassicLookupIndexNames(
+      Document outerLookupDoc,
+      String defaultDbName,
+      IndexDefinitionSupplier indexDefinitionSupplier) {
+    List<Document> lookupDocs = new ArrayList<>();
+    collectNestedLookupDocuments(outerLookupDoc, lookupDocs);
+
+    Set<String> resolvedIndexNames = new LinkedHashSet<>();
+    for (Document currentLookup : lookupDocs) {
+      String from = currentLookup.getString("from");
+      String foreignField = currentLookup.getString("foreignField");
+      if (from == null || from.isBlank() || foreignField == null || foreignField.isBlank()) {
+        return null;
+      }
+
+      String qualifiedCollection = qualifyCollectionName(defaultDbName, from);
+      String targetDb = null;
+      String targetCollection = qualifiedCollection;
+      int dotIndex = qualifiedCollection.indexOf('.');
+      if (dotIndex > 0 && dotIndex < qualifiedCollection.length() - 1) {
+        targetDb = qualifiedCollection.substring(0, dotIndex);
+        targetCollection = qualifiedCollection.substring(dotIndex + 1);
+      }
+
+      Document indexDef =
+          indexDefinitionSupplier.findIndexDefinition(targetDb, targetCollection, foreignField);
+      if (!isMatchingEqualityIndexDefinition(indexDef, foreignField)) {
+        return null;
+      }
+      String resolvedIndexName = indexDef.getString("name");
+      if (resolvedIndexName == null || resolvedIndexName.isBlank()) {
+        return null;
+      }
+      resolvedIndexNames.add(resolvedIndexName);
+    }
+
+    return new ArrayList<>(resolvedIndexNames);
+  }
+
+  private void collectNestedLookupDocuments(Document lookupDoc, List<Document> target) {
+    if (lookupDoc == null) {
+      return;
+    }
+    target.add(lookupDoc);
+    Object pipelineObj = lookupDoc.get("pipeline");
+    if (pipelineObj instanceof List<?>) {
+      for (Object stageObj : (List<?>) pipelineObj) {
+        if (stageObj instanceof Document) {
+          Object nestedLookupObj = ((Document) stageObj).get("$lookup");
+          if (nestedLookupObj instanceof Document) {
+            collectNestedLookupDocuments((Document) nestedLookupObj, target);
+          }
+        }
+      }
+    }
+  }
+
+  private boolean isMatchingEqualityIndexDefinition(Document indexDef, String foreignField) {
+    if (indexDef == null || foreignField == null || foreignField.isBlank()) {
+      return false;
+    }
+    if (indexDef.get("partialFilterExpression") != null) {
+      return false;
+    }
+    Object keyObj = indexDef.get("key");
+    if (!(keyObj instanceof Document)) {
+      return false;
+    }
+    Document keyDoc = (Document) keyObj;
+    if (keyDoc.isEmpty()) {
+      return false;
+    }
+    Map.Entry<String, Object> firstEntry = keyDoc.entrySet().iterator().next();
+    if (!foreignField.equals(firstEntry.getKey())) {
+      return false;
+    }
+    Object keyType = firstEntry.getValue();
+    if (keyType instanceof Number) {
+      double numericVal = ((Number) keyType).doubleValue();
+      return numericVal == 1.0 || numericVal == -1.0;
+    }
+    if (keyType instanceof BsonNumber) {
+      double numericVal = ((BsonNumber) keyType).doubleValue();
+      return numericVal == 1.0 || numericVal == -1.0;
+    }
+    if (keyType instanceof String) {
+      return "hashed".equals(keyType);
+    }
+    if (keyType instanceof BsonString) {
+      return "hashed".equals(((BsonString) keyType).getValue());
+    }
+    return false;
   }
 
   private String resolveDatabaseName(Document explain, Document queryPlanner) {
@@ -825,15 +955,22 @@ public class ExplainAnalyzeResultFactory {
     return null;
   }
 
+  /**
+   * Functional interface supplying a MongoDB index definition document (as returned by listIndexes)
+   * matching a target database, collection, and foreign field.
+   */
+  @FunctionalInterface
   public interface IndexDefinitionSupplier {
 
-    public Document findIndexDefinition(String database, String collection, String foreignField);
-  }
-
-  public ExplainAnalyzeLookupResult tryEnrichLookUpIndexesByIndexDefinitions(
-      Document explain, IndexDefinitionSupplier indexDefinitionSupplier) {
-    // TODO
-    return null;
+    /**
+     * Finds a MongoDB index definition document for the specified namespace and foreign field.
+     *
+     * @param database the database name, or null if unavailable in the explain document
+     * @param collection the foreign collection name
+     * @param foreignField the lookup foreign field name
+     * @return the matching MongoDB index definition document, or null if no matching index exists
+     */
+    Document findIndexDefinition(String database, String collection, String foreignField);
   }
 
   private static final class ParsedRangeBound {
