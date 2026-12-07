@@ -426,8 +426,7 @@ class ExplainAnalyzeResultFactoryGraphLookUpStageUnitTest {
             DefaultGraphLookUpStageIndexAnalyzeResult.builder()
                 .withIndexValue(FETCH_IXSCAN)
                 .withForeignCollection("test_db.docs")
-                .withStartWith(
-                    Document.parse("{\"$ifNull\": [\"$parent\", \"$_id\"]}").toJson())
+                .withStartWith(Document.parse("{\"$ifNull\": [\"$parent\", \"$_id\"]}").toJson())
                 .withConnectFromField("_id")
                 .withConnectToField("parent")
                 .withAsField("children")

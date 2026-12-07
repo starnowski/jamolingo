@@ -178,7 +178,15 @@ class DefaultExplainAnalyzeGraphLookupResultTest {
 
     DefaultGraphLookUpStageIndexAnalyzeResult same =
         new DefaultGraphLookUpStageIndexAnalyzeResult(
-            FETCH_IXSCAN, "test_db.docs", "$_id", "_id", "parent", "children", 4, "depth", "parent_1");
+            FETCH_IXSCAN,
+            "test_db.docs",
+            "$_id",
+            "_id",
+            "parent",
+            "children",
+            4,
+            "depth",
+            "parent_1");
 
     assertEquals(base, same);
     assertEquals(base.hashCode(), same.hashCode());

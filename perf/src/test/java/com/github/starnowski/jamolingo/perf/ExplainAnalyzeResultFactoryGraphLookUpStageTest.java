@@ -337,8 +337,7 @@ public class ExplainAnalyzeResultFactoryGraphLookUpStageTest {
         Arguments.of(
             Arrays.asList(matchIdOne, graphLookupChildrenWithDepth), expectedChildrenWithDepth),
         // 3. Chained $graphLookup: "children" (parent) + "ancestors" (_id)
-        Arguments.of(
-            Arrays.asList(graphLookupChildren, graphLookupAncestors), expectedChained),
+        Arguments.of(Arrays.asList(graphLookupChildren, graphLookupAncestors), expectedChained),
         // 4. $match with _id equal 1 and chained $graphLookup ("children" + "ancestors")
         Arguments.of(
             Arrays.asList(matchIdOne, graphLookupChildren, graphLookupAncestors), expectedChained),
@@ -348,8 +347,7 @@ public class ExplainAnalyzeResultFactoryGraphLookUpStageTest {
         Arguments.of(
             Arrays.asList(lookupWithNestedGraphLookupWithDepth), expectedDescendantsWithDepth),
         // 7. $match with _id equal 1 and $lookup "children" with nested $graphLookup "descendants"
-        Arguments.of(
-            Arrays.asList(matchIdOne, lookupWithNestedGraphLookup), expectedDescendants),
+        Arguments.of(Arrays.asList(matchIdOne, lookupWithNestedGraphLookup), expectedDescendants),
         // 8. $lookup "parentDoc" with nested $graphLookup "descendants" + top-level $graphLookup
         // "ancestors"
         Arguments.of(
@@ -455,8 +453,7 @@ public class ExplainAnalyzeResultFactoryGraphLookUpStageTest {
         current.getGraphLookUpStagesIndexAnalyzeResults());
   }
 
-  private void testEnrich(
-      List<Document> pipeline, ExplainAnalyzeGraphLookupResult expectedResult) {
+  private void testEnrich(List<Document> pipeline, ExplainAnalyzeGraphLookupResult expectedResult) {
     // GIVEN
     Document explain = getCollection().aggregate(pipeline).explain(ExplainVerbosity.QUERY_PLANNER);
     ExplainAnalyzeResultFactory tested = new ExplainAnalyzeResultFactory();
