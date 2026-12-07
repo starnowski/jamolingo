@@ -1,6 +1,7 @@
 package com.github.starnowski.jamolingo.perf;
 
 import java.util.List;
+import java.util.Set;
 import org.bson.conversions.Bson;
 
 /**
@@ -33,6 +34,14 @@ public interface ExplainAnalyzeResult {
    * @return the exception, or null if no exception occurred
    */
   Throwable getResolutionIndexMatchStagesException();
+
+  /**
+   * Returns the set of raw index scan stage documents (for example, IXSCAN stages) extracted from
+   * the query execution plan.
+   *
+   * @return the set of raw index stage documents, or null if no index scan stage was resolved
+   */
+  Set<Bson> getRawIndexDocuments();
 
   /** Interface representing a value that has a string representation. */
   interface HasIndexValue {

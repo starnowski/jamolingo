@@ -3,6 +3,7 @@ package com.github.starnowski.jamolingo.perf;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.github.starnowski.jamolingo.junit5.QuarkusMongoDataLoaderExtension;
+import com.mongodb.ExplainVerbosity;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoCollection;
 import io.quarkus.test.common.QuarkusTestResource;
@@ -74,7 +75,7 @@ class ExplainAnalyzeResultFactoryIndexResolvingTest {
     createIndexes(indexes);
     List<Document> pipeline = preparePipeline(pipelineFilePath);
     // Run explain on the aggregation
-    Document explain = getCollection().aggregate(pipeline).explain();
+    Document explain = getCollection().aggregate(pipeline).explain(ExplainVerbosity.QUERY_PLANNER);
     ExplainAnalyzeResultFactory tested = new ExplainAnalyzeResultFactory();
 
     // WHEN

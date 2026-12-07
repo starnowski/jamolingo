@@ -5,6 +5,7 @@ import static com.github.starnowski.jamolingo.perf.EmbeddedMongoResource.TEST_DA
 import com.github.starnowski.jamolingo.junit5.MongoDocument;
 import com.github.starnowski.jamolingo.junit5.MongoSetup;
 import com.github.starnowski.jamolingo.junit5.QuarkusMongoDataLoaderExtension;
+import com.mongodb.ExplainVerbosity;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoCollection;
 import io.quarkus.test.common.QuarkusTestResource;
@@ -104,7 +105,7 @@ class ExplainAnalyzeResultFactoryISearchIndexResolvingTest {
     }
     List<Document> pipeline = preparePipeline(pipelineFilePath);
     // Run explain on the aggregation
-    Document explain = getCollection().aggregate(pipeline).explain();
+    Document explain = getCollection().aggregate(pipeline).explain(ExplainVerbosity.QUERY_PLANNER);
     ExplainAnalyzeResultFactory tested = new ExplainAnalyzeResultFactory();
 
     // WHEN

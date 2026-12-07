@@ -234,3 +234,114 @@ If `let` variables are used instead of `localField` / `foreignField`, the `$$tar
   }
 ]
 ```
+
+
+#### Non-deterministic MongoDB `winningPlan` selection for compound queries on a wildcard index (`$**`)
+
+In `ExplainAnalyzeResultFactoryIndexMatchStageResolvingTest#shouldResolveCorrectIndexValueForWildcardCompoundQuery()`, an aggregation pipeline with a compound `$match` stage on multiple sub-fields is executed against a collection indexed by a single wildcard index (`{"wildcardObj.$**": 1}`):
+
+```json
+{
+  "pipeline": [
+    {
+      "$match": {
+        "$and": [
+          { "wildcardObj.color": "red" },
+          { "wildcardObj.size": "large" }
+        ]
+      }
+    }
+  ]
+}
+```
+
+##### 1. Root Cause of Non-Deterministic Explain Plans
+
+1. **Single-path limitation of MongoDB wildcard indexes**:
+   Internally, a MongoDB wildcard index (`$**`) indexes each scalar value alongside its field path (`{"$_path": 1, "<field>": 1}`). Unlike a regular compound index, a wildcard index can support at most **one** query predicate path per `IXSCAN` stage; any remaining predicates in a compound `$and` query are evaluated in the parent `FETCH` stage's `filter`.
+2. **Tied candidate plans in MongoDB's MultiPlanner**:
+   When planning the `$and` query above against `wildcardObj.$**_1`, MongoDB's query planner generates two separate candidate plans on the same wildcard index:
+   - **Candidate Plan A**: `FETCH` (`filter: {"wildcardObj.size": {"$eq": "large"}}`) $\leftarrow$ `IXSCAN` (`keyPattern: {"$_path": 1, "wildcardObj.color": 1}`, `indexBounds: {"$_path": ["[\"wildcardObj.color\", \"wildcardObj.color\"]"], "wildcardObj.color": ["[\"red\", \"red\"]"]}`)
+   - **Candidate Plan B**: `FETCH` (`filter: {"wildcardObj.color": {"$eq": "red"}}`) $\leftarrow$ `IXSCAN` (`keyPattern: {"$_path": 1, "wildcardObj.size": 1}`, `indexBounds: {"$_path": ["[\"wildcardObj.size\", \"wildcardObj.size\"]"], "wildcardObj.size": ["[\"large\", \"large\"]"]}`)
+
+   Because both candidate plans examine the same number of index keys and documents (`1` key, `1` document) and achieve identical productivity scores during the MultiPlanner trial period, MongoDB places whichever plan was enumerated first into `queryPlanner.winningPlan` and the other into `queryPlanner.rejectedPlans`.
+3. **Why the original and enhanced pipelines could pick different winning plans**:
+   In `shouldResolveCorrectIndexValueAndReturnCorrectData(...)`, the resolved `indexMatchStages` are prepended before `{"$set": {"no_such_field_test": true}}` and the original `$match` stage (`enhancedPipeline`). Because the original `$match` predicates (`wildcardObj.color` and `wildcardObj.size`) do not reference `no_such_field_test`, MongoDB's aggregation pipeline optimizer pushes the original `$match` stage past `$set` and merges it with `indexMatchStages` into `$cursor`. As a result, `$cursor` in `explainEnhancedPipeline` also evaluates both Candidate Plan A and Candidate Plan B. Due to internal hash/pointer ordering in `mongod` when planning the 2-branch `$and` vs. the 3-branch merged `$and`, MongoDB could pick `wildcardObj.color` as `winningPlan` in `explain` and `wildcardObj.size` as `winningPlan` in `explainEnhancedPipeline` (or vice versa), causing `Assertions.assertEquals(result.getRawIndexDocuments(), resultEnhancedPipeline.getRawIndexDocuments())` to fail intermittently.
+
+##### 2. Solution in `ExplainAnalyzeResultFactory`
+
+To make index match stage and raw index document resolution deterministic without modifying test code, `ExplainAnalyzeResultFactory` now resolves the canonical winning plan via `resolveWinningPlan(Document queryPlanner)`:
+
+1. It locates the single `IXSCAN` stage of `queryPlanner.winningPlan` and checks whether it is a wildcard index scan (`isWildcardIndexScan`), identified by the presence of `"$_path"` in `keyPattern` or `indexBounds`.
+2. When `winningPlan` is a wildcard index scan and `queryPlanner.rejectedPlans` is non-empty, it inspects all candidate plans in `rejectedPlans` that have the same top-level stage (e.g., `"FETCH"`) and a single wildcard `IXSCAN` on the same `indexName`.
+3. Among `winningPlan` and those matching `rejectedPlans`, it deterministically selects the plan with the lexicographically smallest sort key (`buildWildcardIxscanSortKey`), constructed from the sorted non-`"$_path"` field names in `keyPattern` followed by the `IXSCAN` document's JSON representation as a tie-breaker.
+
+
+#### Why `ExplainVerbosity.EXECUTION_STATS` is required for `$lookup` index analysis on nested / classic-engine pipelines (e.g., `children.children`)
+
+In `ExplainAnalyzeResultFactoryLookUpStageTest` and `ExplainAnalyzeResultFactory#resolveLookUpIndexes(Document)`, MongoDB 6.0 uses two different execution engines for `$lookup` stages, which directly determines whether `ExplainVerbosity.QUERY_PLANNER` exposes lookup index usage or whether `ExplainVerbosity.EXECUTION_STATS` is required.
+
+##### 1. Slot-Based Execution Engine (SBE, `explainVersion: "2"`) — works with `QUERY_PLANNER`
+
+For simple equality `$lookup` stages (`from`, `localField`, `foreignField`, `as` without `pipeline`, `let`, or an absorbed `$unwind`), MongoDB 6.0 pushes `$lookup` down into SBE and plans the join up front. Under `ExplainVerbosity.QUERY_PLANNER`, `queryPlanner.winningPlan.queryPlan` (either top-level or inside `stages[0].$cursor.queryPlanner`) contains an `EQ_LOOKUP` node that explicitly reports the join strategy and index name:
+
+```json
+{
+  "stage": "EQ_LOOKUP",
+  "planNodeId": 2,
+  "foreignCollection": "test_db.docs",
+  "localField": "_id",
+  "foreignField": "parent",
+  "asField": "children",
+  "strategy": "IndexedLoopJoin",
+  "indexName": "parent_1",
+  "indexKeyPattern": { "parent": 1 }
+}
+```
+
+When no index exists on `parent`, SBE emits `"strategy": "HashJoin"` (or `"NestedLoopJoin"`) with no `indexName`.
+
+##### 2. Classic Aggregation Engine (`explainVersion: "1"`) — requires `EXECUTION_STATS`
+
+MongoDB 6.0 cannot push `$lookup` down to SBE when the stage uses a sub-`pipeline` (such as nested `children.children` lookups generated for multi-level OData `$expand` / navigation properties), uses `let`, or absorbs a following `$unwind` stage (`"unwinding"`). In these cases MongoDB falls back to the classic aggregation engine:
+
+1. **Dynamic per-document execution**: In the classic engine, the foreign-collection queries are planned and executed dynamically at runtime for each outer document rather than inside the outer `$cursor.queryPlanner`.
+2. **No lookup index metadata under `QUERY_PLANNER`**: Because `ExplainVerbosity.QUERY_PLANNER` does not execute the pipeline, MongoDB only echoes the `$lookup` stage definition in `stages[]`. The output is byte-for-byte identical whether or not the `parent_1` index exists:
+   ```json
+   {
+     "$lookup": {
+       "from": "docs",
+       "as": "children",
+       "localField": "_id",
+       "foreignField": "parent",
+       "let": {},
+       "pipeline": [
+         {
+           "$lookup": {
+             "from": "docs",
+             "localField": "_id",
+             "foreignField": "parent",
+             "as": "children"
+           }
+         }
+       ]
+     }
+   }
+   ```
+3. **Runtime telemetry under `EXECUTION_STATS`**: Running `explain(ExplainVerbosity.EXECUTION_STATS)` (or `ALL_PLANS_EXECUTION`) actually executes the stage and attaches runtime index statistics directly to each `$lookup` entry in `stages[]`:
+   - With `parent_1` index: `"totalDocsExamined": 7, "totalKeysExamined": 7, "collectionScans": 0, "indexesUsed": ["parent_1"]`
+   - Without `parent_1` index: `"totalDocsExamined": 66, "totalKeysExamined": 0, "collectionScans": 22, "indexesUsed": []`
+   - Note that for a nested `$lookup` with a sub-`pipeline`, MongoDB aggregates `indexesUsed` and `collectionScans` across both outer and inner lookups into that single top-level `$lookup` entry in `stages[]`.
+4. **MongoDB 6.0 absorbed-`$unwind` stats flushing quirk**: When a classic `$lookup` absorbs a following `$unwind` stage (`"unwinding": {"preserveNullAndEmptyArrays": true}`), MongoDB 6.0 only flushes a sub-cursor's `totalDocsExamined`, `collectionScans`, and `indexesUsed` counters when the sub-cursor closes upon receiving the next outer document. If an upstream `$match` passes only a single outer document (e.g., `{"_id": 1}`), those counters remain `0` / `[]` on the unwound `$lookup` stage even though documents were returned (`nReturned > 0`). Matching more than one outer document (e.g., `{"_id": {"$in": [1, 2]}}`) ensures MongoDB flushes the sub-cursor telemetry.
+
+##### 3. Handling in `ExplainAnalyzeResultFactory#resolveLookUpIndexes(Document)`
+
+- `ExplainAnalyzeResultFactory#resolveLookUpIndexes(Document)` supports both formats: it extracts SBE `EQ_LOOKUP` stages from `winningPlan.queryPlan` (top-level or under `$cursor`) in pipeline execution order, and also inspects classic `$lookup` stages in `stages[]` using `indexesUsed` and `collectionScans` when execution stats are present.
+- Because `ExplainVerbosity.EXECUTION_STATS` is a strict superset of `ExplainVerbosity.QUERY_PLANNER`, `EXECUTION_STATS` works for both SBE and classic `$lookup` pipelines, whereas `QUERY_PLANNER` is sufficient only for SBE-eligible `$lookup` pipelines.
+
+#### Why `$graphLookup` Index Analysis Requires Static Enrichment on MongoDB 6.0
+
+Unlike `$lookup`, MongoDB 6.0's `$graphLookup` stage always runs in the classic aggregation engine (`explainVersion: "1"`) and **never** emits `indexesUsed`, `collectionScans`, `totalDocsExamined`, or `totalKeysExamined` under any verbosity (`QUERY_PLANNER`, `EXECUTION_STATS`, or `ALL_PLANS_EXECUTIONS`). Furthermore, when `$graphLookup` is nested inside a `$lookup` sub-`pipeline`, MongoDB 6.0 does not include the nested `$graphLookup`'s index usage in the enclosing `$lookup`'s `indexesUsed` array.
+
+- `ExplainAnalyzeResultFactory#resolveGraphLookUpIndexes(Document)` discovers both top-level `$graphLookup` stages in `stages[]` and `$graphLookup` stages nested inside `$lookup.pipeline[]` in execution order, reading `indexesUsed`/`collectionScans` when present (for forward compatibility) and returning `indexValue = null` / `indexName = null` on MongoDB 6.0.
+- `ExplainAnalyzeResultFactory#tryEnrichGraphLookUpIndexesByIndexDefinitions(Document, IndexDefinitionSupplier)` statically enriches unresolved `$graphLookup` stages by validating index definitions supplied for each stage's `connectToField` against the target foreign namespace.

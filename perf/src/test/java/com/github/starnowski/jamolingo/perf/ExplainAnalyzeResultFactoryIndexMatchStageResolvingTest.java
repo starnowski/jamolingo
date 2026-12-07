@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import com.github.starnowski.jamolingo.junit5.MongoDocument;
 import com.github.starnowski.jamolingo.junit5.MongoSetup;
 import com.github.starnowski.jamolingo.junit5.QuarkusMongoDataLoaderExtension;
+import com.mongodb.ExplainVerbosity;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoCollection;
 import io.quarkus.test.common.QuarkusTestResource;
@@ -472,6 +473,96 @@ class ExplainAnalyzeResultFactoryIndexMatchStageResolvingTest {
         @MongoDocument(
             database = TEST_DATABASE,
             collection = "docs",
+            bsonFilePath = "data/doc_uuid_match.json"),
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = "docs",
+            bsonFilePath = "data/doc_uuid_mismatch.json")
+      })
+  public void shouldResolveCorrectIndexValueAndReturnCorrectDataForUuidQuery() throws IOException {
+    shouldResolveCorrectIndexValueAndReturnCorrectData(
+        List.of(new Document("uuidField", 1)),
+        "pipelines/uuid_query.json",
+        "FETCH + IXSCAN",
+        "results/uuid_query_result.json");
+  }
+
+  @Test
+  @MongoSetup(
+      mongoDocuments = {
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = "docs",
+            bsonFilePath = "data/doc_date_match.json"),
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = "docs",
+            bsonFilePath = "data/doc_date_mismatch.json")
+      })
+  public void shouldResolveCorrectIndexValueAndReturnCorrectDataForDateQuery() throws IOException {
+    shouldResolveCorrectIndexValueAndReturnCorrectData(
+        List.of(new Document("dateField", 1)),
+        "pipelines/date_query.json",
+        "FETCH + IXSCAN",
+        "results/date_query_result.json");
+  }
+
+  @Test
+  @MongoSetup(
+      mongoDocuments = {
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = "docs",
+            bsonFilePath = "data/doc_array_1.json"),
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = "docs",
+            bsonFilePath = "data/doc_array_2.json"),
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = "docs",
+            bsonFilePath = "data/doc_array_3.json")
+      })
+  public void shouldResolveCorrectIndexValueAndReturnCorrectDataForArrayElemMatchNeQuery()
+      throws IOException {
+    shouldResolveCorrectIndexValueAndReturnCorrectData(
+        List.of(new Document("nestedObject.tokens", 1)),
+        "pipelines/array_elemmatch_ne_query.json",
+        "FETCH + IXSCAN",
+        "results/array_elemmatch_ne_query_result.json");
+  }
+
+  @Test
+  @MongoSetup(
+      mongoDocuments = {
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = "docs",
+            bsonFilePath = "data/doc_array_1.json"),
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = "docs",
+            bsonFilePath = "data/doc_array_2.json"),
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = "docs",
+            bsonFilePath = "data/doc_array_3.json")
+      })
+  public void shouldResolveCorrectIndexValueAndReturnCorrectDataForArrayOrElemMatchRegexNeQuery()
+      throws IOException {
+    shouldResolveCorrectIndexValueAndReturnCorrectData(
+        List.of(new Document("tags", 1)),
+        "pipelines/array_or_elemmatch_regex_ne_query.json",
+        "FETCH + IXSCAN",
+        "results/array_or_elemmatch_regex_ne_query_result.json");
+  }
+
+  @Test
+  @MongoSetup(
+      mongoDocuments = {
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = "docs",
             bsonFilePath = "data/doc_geo_1.json"),
         @MongoDocument(
             database = TEST_DATABASE,
@@ -623,7 +714,7 @@ class ExplainAnalyzeResultFactoryIndexMatchStageResolvingTest {
 
     // 2. Get Explain Plan
 
-    Document explain = getCollection().aggregate(pipeline).explain();
+    Document explain = getCollection().aggregate(pipeline).explain(ExplainVerbosity.QUERY_PLANNER);
 
     ExplainAnalyzeResultFactory tested = new ExplainAnalyzeResultFactory();
 
@@ -642,7 +733,8 @@ class ExplainAnalyzeResultFactoryIndexMatchStageResolvingTest {
     enhancedPipeline.add(new Document("$unset", "no_such_field_test"));
     // resolve index for enhanced pipeline
     String enhancedPipelineIndex =
-        resolveIndexStatus(getCollection().aggregate(enhancedPipeline).explain());
+        resolveIndexStatus(
+            getCollection().aggregate(enhancedPipeline).explain(ExplainVerbosity.QUERY_PLANNER));
     List<Document> actualResultsForEnhancedPipelineIndex = new ArrayList<>();
     getCollection().aggregate(enhancedPipeline).into(actualResultsForEnhancedPipelineIndex);
     // THEN
@@ -665,6 +757,15 @@ class ExplainAnalyzeResultFactoryIndexMatchStageResolvingTest {
       Assertions.assertTrue(
           "FETCH + IXSCAN".endsWith(enhancedPipelineIndex)
               || "IXSCAN".equals(enhancedPipelineIndex));
+
+      // Verify that raw index documents matches
+      Document explainEnhancedPipeline =
+          getCollection().aggregate(enhancedPipeline).explain(ExplainVerbosity.QUERY_PLANNER);
+      ExplainAnalyzeResult resultEnhancedPipeline = tested.build(explainEnhancedPipeline);
+      Assertions.assertNotNull(result.getRawIndexDocuments());
+      Assertions.assertFalse(result.getRawIndexDocuments().isEmpty());
+      Assertions.assertEquals(
+          result.getRawIndexDocuments(), resultEnhancedPipeline.getRawIndexDocuments());
     }
   }
 

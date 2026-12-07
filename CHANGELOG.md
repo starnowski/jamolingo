@@ -25,6 +25,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+#### Performance Module
+*   Added `com.github.starnowski.jamolingo.perf.ExplainAnalyzeLookupResult` type (including nested `LookUpStageIndexAnalyzeResult` interface) [46](https://github.com/starnowski/jamolingo/issues/46)
+*   Added `com.github.starnowski.jamolingo.perf.DefaultExplainAnalyzeLookupResult` type (including `Builder` and nested `DefaultLookUpStageIndexAnalyzeResult` type) [46](https://github.com/starnowski/jamolingo/issues/46)
+*   Added `com.github.starnowski.jamolingo.perf.ExplainAnalyzeGraphLookupResult` type (including nested `GraphLookUpStageIndexAnalyzeResult` interface) [46](https://github.com/starnowski/jamolingo/issues/46)
+*   Added `com.github.starnowski.jamolingo.perf.DefaultExplainAnalyzeGraphLookupResult` type (including `Builder` and nested `DefaultGraphLookUpStageIndexAnalyzeResult` type) [46](https://github.com/starnowski/jamolingo/issues/46)
+*   Added `com.github.starnowski.jamolingo.perf.ExplainAnalyzeResultFactory.IndexDefinitionSupplier` functional interface [46](https://github.com/starnowski/jamolingo/issues/46)
+*   Added `getRawIndexDocuments()` method to `com.github.starnowski.jamolingo.perf.ExplainAnalyzeResult` [46](https://github.com/starnowski/jamolingo/issues/46)
+*   Added `resolveLookUpIndexes(Document)` and `tryEnrichLookUpIndexesByIndexDefinitions(Document, IndexDefinitionSupplier)` methods to `com.github.starnowski.jamolingo.perf.ExplainAnalyzeResultFactory` [46](https://github.com/starnowski/jamolingo/issues/46)
+*   Added `resolveGraphLookUpIndexes(Document)` and `tryEnrichGraphLookUpIndexesByIndexDefinitions(Document, IndexDefinitionSupplier)` methods to `com.github.starnowski.jamolingo.perf.ExplainAnalyzeResultFactory` [46](https://github.com/starnowski/jamolingo/issues/46)
+
+#### JUnit 5 Mongo Extension Module
+*   Added `indexName()` property to `com.github.starnowski.jamolingo.junit5.SearchIndex` [46](https://github.com/starnowski/jamolingo/issues/46)
+
+### Changed
+
+#### Performance Module
+*   Enhanced `build(Document)` method in `com.github.starnowski.jamolingo.perf.ExplainAnalyzeResultFactory` to populate raw index scan stage documents (`getRawIndexDocuments()`), support binary/UUID, `Date`, and multikey array bounds (`$elemMatch`), and deterministically resolve winning plans for wildcard indexes (`$**`) [46](https://github.com/starnowski/jamolingo/issues/46)
+
 ## [0.10.2] - 2026-11-24
 
 ### Added
