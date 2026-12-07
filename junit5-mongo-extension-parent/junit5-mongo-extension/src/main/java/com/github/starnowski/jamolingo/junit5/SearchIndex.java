@@ -32,6 +32,13 @@ public @interface SearchIndex {
    */
   String fieldName() default "";
 
+  /**
+   * The optional custom name for the created index. When non-blank, it is applied to the resolved
+   * {@link IndexOptions} and takes precedence over any name configured by {@link
+   * #indexOptionsSupplier()}.
+   *
+   * @return the custom index name, or an empty string by default
+   */
   String indexName() default "";
 
   /**

@@ -3,12 +3,15 @@ package com.github.starnowski.jamolingo.junit5;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.mongodb.client.MongoClient;
+import com.mongodb.client.model.IndexOptions;
 import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import java.util.*;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.bson.Document;
+import org.bson.conversions.Bson;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.ExtensionContext;
@@ -388,6 +391,71 @@ class QuarkusMongoDataLoaderExtensionTest {
       })
   private void clearFirstDatabaseFirstCollectionSecondDatabaseFirstCollection() {}
 
+  @MongoSetup(
+      indexes = {
+        @SearchIndex(
+            database = "first",
+            collection = "first",
+            fieldName = "parent",
+            indexName = "parent_index")
+      })
+  private void createSearchIndexWithCustomIndexName() {}
+
+  @MongoSetup(
+      indexes = {@SearchIndex(database = "first", collection = "first", fieldName = "parent")})
+  private void createSearchIndexWithDefaultIndexName() {}
+
+  @MongoSetup(
+      indexes = {
+        @SearchIndex(database = "first", collection = "first", fieldName = "parent", indexName = "   ")
+      })
+  private void createSearchIndexWithBlankIndexName() {}
+
+  @MongoSetup(
+      indexes = {
+        @SearchIndex(
+            database = "first",
+            collection = "first",
+            fieldName = "parent",
+            indexValue = -1,
+            indexName = "override_parent_index",
+            indexOptionsSupplier = UniqueNamedIndexOptionsSupplier.class)
+      })
+  private void createSearchIndexOverridingOptionsSupplierName() {}
+
+  @MongoSetup(
+      indexes = {
+        @SearchIndex(
+            database = "first",
+            collection = "first",
+            bsonSupplier = CompoundBsonSupplier.class,
+            indexName = "compound_custom_index")
+      })
+  private void createCompoundSearchIndexWithCustomIndexName() {}
+
+  public Stream<Arguments> provideShouldCreateSearchIndexWithExpectedName() {
+    return Stream.of(
+        Arguments.of(
+            "createSearchIndexWithCustomIndexName",
+            "parent_index",
+            new Document("parent", 1),
+            false),
+        Arguments.of(
+            "createSearchIndexWithDefaultIndexName", "parent_1", new Document("parent", 1), false),
+        Arguments.of(
+            "createSearchIndexWithBlankIndexName", "parent_1", new Document("parent", 1), false),
+        Arguments.of(
+            "createSearchIndexOverridingOptionsSupplierName",
+            "override_parent_index",
+            new Document("parent", -1),
+            true),
+        Arguments.of(
+            "createCompoundSearchIndexWithCustomIndexName",
+            "compound_custom_index",
+            new Document("firstKey", 1).append("secondKey", -1),
+            false));
+  }
+
   private void insertDocuments(MongoClient client) {
     client.getDatabase("first").getCollection("first").insertOne(new Document("key", "value"));
     client.getDatabase("first").getCollection("second").insertOne(new Document("key", "value"));
@@ -494,6 +562,55 @@ class QuarkusMongoDataLoaderExtensionTest {
           entry.getKey().getCollection(),
           "stringKey",
           entry.getValue().toArray(new String[0]));
+    }
+  }
+
+  @ParameterizedTest
+  @MethodSource("provideShouldCreateSearchIndexWithExpectedName")
+  public void shouldCreateSearchIndexWithExpectedName(
+      String testMethod, String expectedIndexName, Document expectedKey, boolean expectedUnique)
+      throws IllegalAccessException, NoSuchMethodException {
+    // GIVEN
+    clearAllCollections(mongoClient);
+    QuarkusMongoDataLoaderExtension tested = new QuarkusMongoDataLoaderExtension();
+    ExtensionContext extensionContext = Mockito.mock(ExtensionContext.class);
+    Mockito.when(extensionContext.getTestMethod())
+        .thenReturn(Optional.of(this.getClass().getDeclaredMethod(testMethod)));
+
+    // WHEN
+    tested.beforeEach(extensionContext);
+
+    // THEN
+    List<Document> indexes = new ArrayList<>();
+    mongoClient.getDatabase("first").getCollection("first").listIndexes().forEach(indexes::add);
+    Document matchedIndex =
+        indexes.stream()
+            .filter(doc -> expectedIndexName.equals(doc.getString("name")))
+            .findFirst()
+            .orElse(null);
+
+    Assertions.assertNotNull(
+        matchedIndex,
+        String.format("Expected index '%s' not found in %s", expectedIndexName, indexes));
+    Assertions.assertEquals(expectedKey, matchedIndex.get("key", Document.class));
+    Assertions.assertEquals(expectedUnique, Boolean.TRUE.equals(matchedIndex.getBoolean("unique")));
+  }
+
+  public static class CompoundBsonSupplier implements Supplier<Bson> {
+    public CompoundBsonSupplier() {}
+
+    @Override
+    public Bson get() {
+      return new Document("firstKey", 1).append("secondKey", -1);
+    }
+  }
+
+  public static class UniqueNamedIndexOptionsSupplier implements Supplier<IndexOptions> {
+    public UniqueNamedIndexOptionsSupplier() {}
+
+    @Override
+    public IndexOptions get() {
+      return new IndexOptions().name("supplier_unique_idx").unique(true);
     }
   }
 }

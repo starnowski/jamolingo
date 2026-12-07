@@ -121,6 +121,52 @@ class AbstractMongoDataLoaderExtensionSearchIndexTest {
       })
   private void setupGroupedMultipleCollectionsAndDatabases() {}
 
+  @MongoSetup(
+      indexes = {
+        @SearchIndex(
+            database = "db1",
+            collection = "col1",
+            fieldName = "plainString",
+            indexName = "custom_plain_string_idx")
+      })
+  private void setupFieldNameWithCustomIndexName() {}
+
+  @MongoSetup(
+      indexes = {
+        @SearchIndex(
+            database = "db1",
+            collection = "col1",
+            fieldName = "plainString",
+            indexName = "   ")
+      })
+  private void setupFieldNameWithBlankIndexName() {}
+
+  @MongoSetup(
+      indexes = {
+        @SearchIndex(
+            database = "db1",
+            collection = "col1",
+            bsonSupplier = CompoundBsonSupplier.class,
+            indexName = "compound_custom_idx")
+      })
+  private void setupBsonSupplierWithCustomIndexName() {}
+
+  @MongoSetup(
+      indexes = {
+        @SearchIndex(
+            database = "db1",
+            collection = "col1",
+            fieldName = "createdAt",
+            indexValue = -1,
+            indexName = "override_idx_name",
+            indexOptionsSupplier = UniqueNamedIndexOptionsSupplier.class)
+      })
+  private void setupIndexNameOverridesIndexOptionsSupplierName() {}
+
+  @MongoSetup(
+      indexes = {@SearchIndex(database = "db1", collection = "col1", indexName = "ignored_name")})
+  private void setupDropOnlyWithIndexName() {}
+
   @Test
   void shouldOnlyDropIndexesAndSkipCreateIndexWhenNeitherFieldNameNorBsonSupplierProvided()
       throws Exception {
@@ -293,6 +339,97 @@ class AbstractMongoDataLoaderExtensionSearchIndexTest {
 
     // WHEN & THEN
     assertThrows(MongoCommandException.class, () -> tested.beforeEach(extensionContext));
+  }
+
+  @Test
+  void shouldSetIndexNameWhenIndexNamePropertyIsProvidedWithFieldName() throws Exception {
+    // GIVEN
+    ExtensionContext extensionContext = mockExtensionContext("setupFieldNameWithCustomIndexName");
+
+    // WHEN
+    tested.beforeEach(extensionContext);
+
+    // THEN
+    ArgumentCaptor<IndexOptions> optionsCaptor = ArgumentCaptor.forClass(IndexOptions.class);
+    InOrder inOrder = inOrder(firstDbFirstCol);
+    inOrder.verify(firstDbFirstCol).dropIndexes();
+    inOrder
+        .verify(firstDbFirstCol)
+        .createIndex(eq(new Document("plainString", 1)), optionsCaptor.capture());
+
+    IndexOptions capturedOptions = optionsCaptor.getValue();
+    assertEquals("custom_plain_string_idx", capturedOptions.getName());
+    assertFalse(capturedOptions.isUnique());
+  }
+
+  @Test
+  void shouldNotSetIndexNameWhenIndexNamePropertyIsBlank() throws Exception {
+    // GIVEN
+    ExtensionContext extensionContext = mockExtensionContext("setupFieldNameWithBlankIndexName");
+
+    // WHEN
+    tested.beforeEach(extensionContext);
+
+    // THEN
+    ArgumentCaptor<IndexOptions> optionsCaptor = ArgumentCaptor.forClass(IndexOptions.class);
+    verify(firstDbFirstCol, times(1)).dropIndexes();
+    verify(firstDbFirstCol, times(1))
+        .createIndex(eq(new Document("plainString", 1)), optionsCaptor.capture());
+
+    assertNull(optionsCaptor.getValue().getName());
+  }
+
+  @Test
+  void shouldSetIndexNameWhenIndexNamePropertyIsProvidedWithBsonSupplier() throws Exception {
+    // GIVEN
+    ExtensionContext extensionContext =
+        mockExtensionContext("setupBsonSupplierWithCustomIndexName");
+
+    // WHEN
+    tested.beforeEach(extensionContext);
+
+    // THEN
+    ArgumentCaptor<IndexOptions> optionsCaptor = ArgumentCaptor.forClass(IndexOptions.class);
+    verify(firstDbFirstCol, times(1)).dropIndexes();
+    verify(firstDbFirstCol, times(1))
+        .createIndex(
+            eq(new Document("firstKey", 1).append("secondKey", -1)), optionsCaptor.capture());
+
+    assertEquals("compound_custom_idx", optionsCaptor.getValue().getName());
+  }
+
+  @Test
+  void shouldOverrideIndexOptionsSupplierNameWhenIndexNamePropertyIsProvided() throws Exception {
+    // GIVEN
+    ExtensionContext extensionContext =
+        mockExtensionContext("setupIndexNameOverridesIndexOptionsSupplierName");
+
+    // WHEN
+    tested.beforeEach(extensionContext);
+
+    // THEN
+    ArgumentCaptor<IndexOptions> optionsCaptor = ArgumentCaptor.forClass(IndexOptions.class);
+    verify(firstDbFirstCol, times(1)).dropIndexes();
+    verify(firstDbFirstCol, times(1))
+        .createIndex(eq(new Document("createdAt", -1)), optionsCaptor.capture());
+
+    IndexOptions capturedOptions = optionsCaptor.getValue();
+    assertEquals("override_idx_name", capturedOptions.getName());
+    assertTrue(capturedOptions.isUnique());
+  }
+
+  @Test
+  void shouldSkipCreateIndexWhenOnlyIndexNameIsProvidedWithoutKeys() throws Exception {
+    // GIVEN
+    ExtensionContext extensionContext = mockExtensionContext("setupDropOnlyWithIndexName");
+
+    // WHEN
+    tested.beforeEach(extensionContext);
+
+    // THEN
+    verify(firstDbFirstCol, times(1)).dropIndexes();
+    verify(firstDbFirstCol, never()).createIndex(any(Bson.class), any(IndexOptions.class));
+    verify(firstDbFirstCol, never()).createIndex(any(Bson.class));
   }
 
   private ExtensionContext mockExtensionContext(String methodName) throws NoSuchMethodException {
