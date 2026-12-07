@@ -896,19 +896,37 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
       shouldNotResolveIndexValueWithQueryPlannerButEnrichedIndexValuesByStaticAnalyzeWhenIndexWasAdded(
           List<Document> pipeline, ExplainAnalyzeLookupResult explainAnalyzeLookupResult)
           throws IOException {
-    // TODO
     // GIVEN
     Document explain = getCollection().aggregate(pipeline).explain(ExplainVerbosity.QUERY_PLANNER);
     ExplainAnalyzeResultFactory tested = new ExplainAnalyzeResultFactory();
     System.out.println(explain.toJson());
 
     // WHEN
-    ExplainAnalyzeLookupResult current = tested.resolveLookUpIndexes(explain);
-    current =
+    ExplainAnalyzeLookupResult initial = tested.resolveLookUpIndexes(explain);
+    Assertions.assertFalse(initial.getLookUpStagesIndexAnalyzeResults().isEmpty());
+    initial
+        .getLookUpStagesIndexAnalyzeResults()
+        .forEach(
+            stage -> {
+              Assertions.assertNull(stage.getIndexValue());
+              Assertions.assertNull(stage.getIndexName());
+            });
+
+    ExplainAnalyzeLookupResult current =
         tested.tryEnrichLookUpIndexesByIndexDefinitions(
             explain,
             (database, collection, foreignField) -> {
-              return (Document) getCollection().listIndexes().iterator().next();
+              for (Document indexDoc :
+                  mongoClient.getDatabase(database).getCollection(collection).listIndexes()) {
+                Document key = indexDoc.get("key", Document.class);
+                if (key != null && !key.isEmpty()) {
+                  String firstKey = key.keySet().iterator().next();
+                  if (foreignField.equals(firstKey)) {
+                    return indexDoc;
+                  }
+                }
+              }
+              return null;
             });
 
     // THEN

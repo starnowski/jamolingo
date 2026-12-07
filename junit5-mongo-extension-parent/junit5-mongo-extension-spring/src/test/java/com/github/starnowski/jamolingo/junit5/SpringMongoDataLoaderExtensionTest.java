@@ -407,7 +407,11 @@ public class SpringMongoDataLoaderExtensionTest {
 
   @MongoSetup(
       indexes = {
-        @SearchIndex(database = "first", collection = "first", fieldName = "parent", indexName = "   ")
+        @SearchIndex(
+            database = "first",
+            collection = "first",
+            fieldName = "parent",
+            indexName = "   ")
       })
   private void createSearchIndexWithBlankIndexName() {}
 
