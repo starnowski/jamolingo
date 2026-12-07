@@ -449,6 +449,17 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
 
   public static Stream<Arguments>
       provideShouldResolveCorrectIndexValueWithExecutionStatsWhenIndexWasAdded() {
+    return provideMultiLevelClassicLookupArguments(
+        ExplainAnalyzeResult.IndexValueRepresentation.FETCH_IXSCAN, "parent_1");
+  }
+
+  public static Stream<Arguments>
+      provideShouldNotResolveIndexValueWithQueryPlannerWhenIndexWasAdded() {
+    return provideMultiLevelClassicLookupArguments(null, null);
+  }
+
+  private static Stream<Arguments> provideMultiLevelClassicLookupArguments(
+      ExplainAnalyzeResult.HasIndexValue expectedIndexValue, String expectedIndexName) {
     Document nestedChildrenLookup =
         Document.parse(
             """
@@ -562,13 +573,13 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
         DefaultExplainAnalyzeLookupResult.builder()
             .addLookUpStageIndexAnalyzeResult(
                 DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
-                    .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.FETCH_IXSCAN)
+                    .withIndexValue(expectedIndexValue)
                     .withLocalField("_id")
                     .withForeignField("parent")
                     .withStrategy(null)
                     .withForeignCollection("test_db.docs")
                     .withAsField("children")
-                    .withIndexName("parent_1")
+                    .withIndexName(expectedIndexName)
                     .build())
             .build();
 
@@ -576,23 +587,23 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
         DefaultExplainAnalyzeLookupResult.builder()
             .addLookUpStageIndexAnalyzeResult(
                 DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
-                    .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.FETCH_IXSCAN)
+                    .withIndexValue(expectedIndexValue)
                     .withLocalField("_id")
                     .withForeignField("parent")
                     .withStrategy(null)
                     .withForeignCollection("test_db.docs")
                     .withAsField("children")
-                    .withIndexName("parent_1")
+                    .withIndexName(expectedIndexName)
                     .build())
             .addLookUpStageIndexAnalyzeResult(
                 DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
-                    .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.FETCH_IXSCAN)
+                    .withIndexValue(expectedIndexValue)
                     .withLocalField("children._id")
                     .withForeignField("parent")
                     .withStrategy(null)
                     .withForeignCollection("test_db.docs")
                     .withAsField("children.children")
-                    .withIndexName("parent_1")
+                    .withIndexName(expectedIndexName)
                     .build())
             .build();
 
@@ -600,33 +611,33 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
         DefaultExplainAnalyzeLookupResult.builder()
             .addLookUpStageIndexAnalyzeResult(
                 DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
-                    .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.FETCH_IXSCAN)
+                    .withIndexValue(expectedIndexValue)
                     .withLocalField("_id")
                     .withForeignField("parent")
                     .withStrategy(null)
                     .withForeignCollection("test_db.docs")
                     .withAsField("children")
-                    .withIndexName("parent_1")
+                    .withIndexName(expectedIndexName)
                     .build())
             .addLookUpStageIndexAnalyzeResult(
                 DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
-                    .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.FETCH_IXSCAN)
+                    .withIndexValue(expectedIndexValue)
                     .withLocalField("children._id")
                     .withForeignField("parent")
                     .withStrategy(null)
                     .withForeignCollection("test_db.docs")
                     .withAsField("children.children")
-                    .withIndexName("parent_1")
+                    .withIndexName(expectedIndexName)
                     .build())
             .addLookUpStageIndexAnalyzeResult(
                 DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
-                    .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.FETCH_IXSCAN)
+                    .withIndexValue(expectedIndexValue)
                     .withLocalField("children.children._id")
                     .withForeignField("parent")
                     .withStrategy(null)
                     .withForeignCollection("test_db.docs")
                     .withAsField("children.children.children")
-                    .withIndexName("parent_1")
+                    .withIndexName(expectedIndexName)
                     .build())
             .build();
 
