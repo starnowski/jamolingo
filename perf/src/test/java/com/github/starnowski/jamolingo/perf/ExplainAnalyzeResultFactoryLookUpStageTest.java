@@ -750,6 +750,7 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
     // GIVEN
     Document explain = getCollection().aggregate(pipeline).explain(verbosity);
     ExplainAnalyzeResultFactory tested = new ExplainAnalyzeResultFactory();
+    System.out.println(explain.toJson());
 
     // WHEN
     ExplainAnalyzeLookupResult current = tested.resolveLookUpIndexes(explain);
