@@ -338,3 +338,10 @@ MongoDB 6.0 cannot push `$lookup` down to SBE when the stage uses a sub-`pipelin
 
 - `ExplainAnalyzeResultFactory#resolveLookUpIndexes(Document)` supports both formats: it extracts SBE `EQ_LOOKUP` stages from `winningPlan.queryPlan` (top-level or under `$cursor`) in pipeline execution order, and also inspects classic `$lookup` stages in `stages[]` using `indexesUsed` and `collectionScans` when execution stats are present.
 - Because `ExplainVerbosity.EXECUTION_STATS` is a strict superset of `ExplainVerbosity.QUERY_PLANNER`, `EXECUTION_STATS` works for both SBE and classic `$lookup` pipelines, whereas `QUERY_PLANNER` is sufficient only for SBE-eligible `$lookup` pipelines.
+
+#### Why `$graphLookup` Index Analysis Requires Static Enrichment on MongoDB 6.0
+
+Unlike `$lookup`, MongoDB 6.0's `$graphLookup` stage always runs in the classic aggregation engine (`explainVersion: "1"`) and **never** emits `indexesUsed`, `collectionScans`, `totalDocsExamined`, or `totalKeysExamined` under any verbosity (`QUERY_PLANNER`, `EXECUTION_STATS`, or `ALL_PLANS_EXECUTIONS`). Furthermore, when `$graphLookup` is nested inside a `$lookup` sub-`pipeline`, MongoDB 6.0 does not include the nested `$graphLookup`'s index usage in the enclosing `$lookup`'s `indexesUsed` array.
+
+- `ExplainAnalyzeResultFactory#resolveGraphLookUpIndexes(Document)` discovers both top-level `$graphLookup` stages in `stages[]` and `$graphLookup` stages nested inside `$lookup.pipeline[]` in execution order, reading `indexesUsed`/`collectionScans` when present (for forward compatibility) and returning `indexValue = null` / `indexName = null` on MongoDB 6.0.
+- `ExplainAnalyzeResultFactory#tryEnrichGraphLookUpIndexesByIndexDefinitions(Document, IndexDefinitionSupplier)` statically enriches unresolved `$graphLookup` stages by validating index definitions supplied for each stage's `connectToField` against the target foreign namespace.

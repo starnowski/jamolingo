@@ -648,6 +648,164 @@ public class ExplainAnalyzeResultFactory {
     return resolveLookUpIndexes(explain, indexDefinitionSupplier);
   }
 
+  /**
+   * Resolves $graphLookup stage index usage from the provided MongoDB explain document. Inspects
+   * both top-level $graphLookup stages inside the stages array and nested $graphLookup stages
+   * inside $lookup sub-pipelines in execution order, reading indexesUsed and collectionScans when
+   * present.
+   *
+   * @param explain the MongoDB explain document
+   * @return an immutable ExplainAnalyzeGraphLookupResult containing resolved $graphLookup stage
+   *     details, or an empty result when explain is null or contains no $graphLookup stages
+   */
+  public ExplainAnalyzeGraphLookupResult resolveGraphLookUpIndexes(Document explain) {
+    return resolveGraphLookUpIndexes(explain, null);
+  }
+
+  /**
+   * Resolves $graphLookup stage index usage from the provided MongoDB explain document and attempts
+   * to statically enrich unresolved $graphLookup stages (including stages on MongoDB versions such
+   * as 6.0 where $graphLookup does not emit indexesUsed or collectionScans) using index definitions
+   * supplied by the given IndexDefinitionSupplier against connectToField. Stages that already have
+   * runtime index statistics are preserved unchanged.
+   *
+   * @param explain the MongoDB explain document
+   * @param indexDefinitionSupplier supplier providing MongoDB index definitions for a database,
+   *     collection, and connectToField; may be null
+   * @return an immutable ExplainAnalyzeGraphLookupResult containing resolved and statically
+   *     enriched $graphLookup stage index details, or an empty result when explain is null or
+   *     contains no $graphLookup stages
+   */
+  public ExplainAnalyzeGraphLookupResult tryEnrichGraphLookUpIndexesByIndexDefinitions(
+      Document explain, IndexDefinitionSupplier indexDefinitionSupplier) {
+    return resolveGraphLookUpIndexes(explain, indexDefinitionSupplier);
+  }
+
+  private ExplainAnalyzeGraphLookupResult resolveGraphLookUpIndexes(
+      Document explain, IndexDefinitionSupplier indexDefinitionSupplier) {
+    DefaultExplainAnalyzeGraphLookupResult.Builder resultBuilder =
+        DefaultExplainAnalyzeGraphLookupResult.builder();
+    if (explain == null) {
+      return resultBuilder.build();
+    }
+
+    Object stagesObj = explain.get("stages");
+    if (stagesObj instanceof List<?>) {
+      Document queryPlanner = extractQueryPlanner(explain);
+      String dbName = resolveDatabaseName(explain, queryPlanner);
+      collectGraphLookupStages((List<?>) stagesObj, dbName, indexDefinitionSupplier, resultBuilder);
+    }
+
+    return resultBuilder.build();
+  }
+
+  private void collectGraphLookupStages(
+      List<?> stages,
+      String dbName,
+      IndexDefinitionSupplier indexDefinitionSupplier,
+      DefaultExplainAnalyzeGraphLookupResult.Builder resultBuilder) {
+    for (Object stageObj : stages) {
+      if (!(stageObj instanceof Document)) {
+        continue;
+      }
+      Document stageDoc = (Document) stageObj;
+
+      Object graphLookupObj = stageDoc.get("$graphLookup");
+      if (graphLookupObj instanceof Document) {
+        Document graphLookupDoc = (Document) graphLookupObj;
+        String from = graphLookupDoc.getString("from");
+        String connectToField = graphLookupDoc.getString("connectToField");
+
+        List<String> indexesUsed = extractIndexesUsed(stageDoc);
+        Number collectionScans =
+            stageDoc.get("collectionScans") instanceof Number
+                ? (Number) stageDoc.get("collectionScans")
+                : null;
+        ExplainAnalyzeResult.HasIndexValue indexValue =
+            resolveClassicLookupIndexValue(indexesUsed, collectionScans);
+        String indexName = !indexesUsed.isEmpty() ? String.join(", ", indexesUsed) : null;
+
+        if (indexValue == null && indexDefinitionSupplier != null) {
+          String enrichedIndexName =
+              resolveEnrichedGraphLookupIndexName(
+                  from, connectToField, dbName, indexDefinitionSupplier);
+          if (enrichedIndexName != null) {
+            indexValue = FETCH_IXSCAN;
+            indexName = enrichedIndexName;
+          }
+        }
+
+        Integer maxDepth =
+            graphLookupDoc.get("maxDepth") instanceof Number
+                ? ((Number) graphLookupDoc.get("maxDepth")).intValue()
+                : null;
+
+        resultBuilder.addGraphLookUpStageIndexAnalyzeResult(
+            DefaultExplainAnalyzeGraphLookupResult.DefaultGraphLookUpStageIndexAnalyzeResult
+                .builder()
+                .withIndexValue(indexValue)
+                .withForeignCollection(qualifyCollectionName(dbName, from))
+                .withStartWith(extractStartWith(graphLookupDoc.get("startWith")))
+                .withConnectFromField(graphLookupDoc.getString("connectFromField"))
+                .withConnectToField(connectToField)
+                .withAsField(graphLookupDoc.getString("as"))
+                .withMaxDepth(maxDepth)
+                .withDepthField(graphLookupDoc.getString("depthField"))
+                .withIndexName(indexName)
+                .build());
+      }
+
+      Object lookupObj = stageDoc.get("$lookup");
+      if (lookupObj instanceof Document) {
+        Object pipelineObj = ((Document) lookupObj).get("pipeline");
+        if (pipelineObj instanceof List<?>) {
+          collectGraphLookupStages(
+              (List<?>) pipelineObj, dbName, indexDefinitionSupplier, resultBuilder);
+        }
+      }
+    }
+  }
+
+  private String resolveEnrichedGraphLookupIndexName(
+      String from,
+      String connectToField,
+      String defaultDbName,
+      IndexDefinitionSupplier indexDefinitionSupplier) {
+    if (from == null || from.isBlank() || connectToField == null || connectToField.isBlank()) {
+      return null;
+    }
+
+    String qualifiedCollection = qualifyCollectionName(defaultDbName, from);
+    String targetDb = null;
+    String targetCollection = qualifiedCollection;
+    int dotIndex = qualifiedCollection.indexOf('.');
+    if (dotIndex > 0 && dotIndex < qualifiedCollection.length() - 1) {
+      targetDb = qualifiedCollection.substring(0, dotIndex);
+      targetCollection = qualifiedCollection.substring(dotIndex + 1);
+    }
+
+    Document indexDef =
+        indexDefinitionSupplier.findIndexDefinition(targetDb, targetCollection, connectToField);
+    if (!isMatchingEqualityIndexDefinition(indexDef, connectToField)) {
+      return null;
+    }
+    String resolvedIndexName = indexDef.getString("name");
+    return (resolvedIndexName != null && !resolvedIndexName.isBlank()) ? resolvedIndexName : null;
+  }
+
+  private String extractStartWith(Object startWithObj) {
+    if (startWithObj == null) {
+      return null;
+    }
+    if (startWithObj instanceof String) {
+      return (String) startWithObj;
+    }
+    if (startWithObj instanceof Document) {
+      return ((Document) startWithObj).toJson();
+    }
+    return startWithObj.toString();
+  }
+
   private ExplainAnalyzeLookupResult resolveLookUpIndexes(
       Document explain, IndexDefinitionSupplier indexDefinitionSupplier) {
     DefaultExplainAnalyzeLookupResult.Builder resultBuilder =
