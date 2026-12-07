@@ -38,6 +38,8 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
   // item 4 -> parent item 1
   // item 5 -> parent item 2
   // item 6 -> parent item 4
+  // item 7 -> parent item 5
+  // item 8 -> parent item 6
 
   public static Stream<Arguments> provideShouldResolveCorrectIndexValueWhenIndexWasAdded() {
     return Stream.of(
