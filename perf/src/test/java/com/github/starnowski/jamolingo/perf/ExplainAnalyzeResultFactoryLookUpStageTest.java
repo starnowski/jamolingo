@@ -473,6 +473,40 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
             """
                 .formatted(TEST_COLLECTION, TEST_COLLECTION));
 
+    Document nestedGreatGrandChildrenLookup =
+        Document.parse(
+            """
+            {
+                "$lookup": {
+                    "from": "%s",
+                    "localField": "_id",
+                    "foreignField": "parent",
+                    "pipeline": [
+                        {
+                            "$lookup": {
+                                "from": "%s",
+                                "localField": "_id",
+                                "foreignField": "parent",
+                                "pipeline": [
+                                    {
+                                        "$lookup": {
+                                            "from": "%s",
+                                            "localField": "_id",
+                                            "foreignField": "parent",
+                                            "as": "children"
+                                        }
+                                    }
+                                ],
+                                "as": "children"
+                            }
+                        }
+                    ],
+                    "as": "children"
+                }
+            }
+            """
+                .formatted(TEST_COLLECTION, TEST_COLLECTION, TEST_COLLECTION));
+
     Document matchIdOne = Document.parse("{\"$match\": {\"_id\": 1}}");
     // MongoDB 6.0 only flushes execution stats for a $lookup stage with absorbed $unwind when the
     // sub-cursor closes on a subsequent outer document, so match two documents for that case.
@@ -502,6 +536,23 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
                     "localField": "children._id",
                     "foreignField": "parent",
                     "as": "children.children"
+                }
+            }
+            """
+                .formatted(TEST_COLLECTION));
+    Document unwindGrandChildren =
+        Document.parse(
+            "{\"$unwind\": {\"path\": \"$children.children\","
+                + " \"preserveNullAndEmptyArrays\": true}}");
+    Document greatGrandChildrenLookup =
+        Document.parse(
+            """
+            {
+                "$lookup": {
+                    "from": "%s",
+                    "localField": "children.children._id",
+                    "foreignField": "parent",
+                    "as": "children.children.children"
                 }
             }
             """
@@ -545,6 +596,40 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
                     .build())
             .build();
 
+    ExplainAnalyzeLookupResult expectedThreeLevelUnwoundChained =
+        DefaultExplainAnalyzeLookupResult.builder()
+            .addLookUpStageIndexAnalyzeResult(
+                DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+                    .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.FETCH_IXSCAN)
+                    .withLocalField("_id")
+                    .withForeignField("parent")
+                    .withStrategy(null)
+                    .withForeignCollection("test_db.docs")
+                    .withAsField("children")
+                    .withIndexName("parent_1")
+                    .build())
+            .addLookUpStageIndexAnalyzeResult(
+                DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+                    .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.FETCH_IXSCAN)
+                    .withLocalField("children._id")
+                    .withForeignField("parent")
+                    .withStrategy(null)
+                    .withForeignCollection("test_db.docs")
+                    .withAsField("children.children")
+                    .withIndexName("parent_1")
+                    .build())
+            .addLookUpStageIndexAnalyzeResult(
+                DefaultExplainAnalyzeLookupResult.DefaultLookUpStageIndexAnalyzeResult.builder()
+                    .withIndexValue(ExplainAnalyzeResult.IndexValueRepresentation.FETCH_IXSCAN)
+                    .withLocalField("children.children._id")
+                    .withForeignField("parent")
+                    .withStrategy(null)
+                    .withForeignCollection("test_db.docs")
+                    .withAsField("children.children.children")
+                    .withIndexName("parent_1")
+                    .build())
+            .build();
+
     return Stream.of(
         // Nested $lookup "children.children" via sub-pipeline with index on parent
         Arguments.of(Arrays.asList(nestedChildrenLookup), expectedNested),
@@ -559,7 +644,33 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
         // with index on parent
         Arguments.of(
             Arrays.asList(matchIdOneAndTwo, childrenLookup, unwindChildren, grandChildrenLookup),
-            expectedUnwoundChained));
+            expectedUnwoundChained),
+        // Nested $lookup "children.children.children" via sub-pipeline with index on parent
+        Arguments.of(Arrays.asList(nestedGreatGrandChildrenLookup), expectedNested),
+        // $match with _id equal 1 and nested $lookup "children.children.children" via sub-pipeline
+        // with index on parent
+        Arguments.of(Arrays.asList(matchIdOne, nestedGreatGrandChildrenLookup), expectedNested),
+        // $lookup "children" + $unwind + $lookup "children.children" + $unwind + $lookup
+        // "children.children.children" with index on parent
+        Arguments.of(
+            Arrays.asList(
+                childrenLookup,
+                unwindChildren,
+                grandChildrenLookup,
+                unwindGrandChildren,
+                greatGrandChildrenLookup),
+            expectedThreeLevelUnwoundChained),
+        // $match with _id in [1, 2] and $lookup "children" + $unwind + $lookup "children.children"
+        // + $unwind + $lookup "children.children.children" with index on parent
+        Arguments.of(
+            Arrays.asList(
+                matchIdOneAndTwo,
+                childrenLookup,
+                unwindChildren,
+                grandChildrenLookup,
+                unwindGrandChildren,
+                greatGrandChildrenLookup),
+            expectedThreeLevelUnwoundChained));
   }
 
   public static Stream<Arguments>
