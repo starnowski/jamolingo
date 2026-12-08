@@ -158,10 +158,34 @@ class AbstractMongoDataLoaderExtensionSearchIndexTest {
             collection = "col1",
             fieldName = "createdAt",
             indexValue = -1,
-            indexName = "override_idx_name",
+            indexName = "ignored_idx_name",
             indexOptionsSupplier = UniqueNamedIndexOptionsSupplier.class)
       })
-  private void setupIndexNameOverridesIndexOptionsSupplierName() {}
+  private void setupIndexOptionsSupplierTakesPrecedenceOverIndexName() {}
+
+  @MongoSetup(
+      indexes = {
+        @SearchIndex(
+            database = "db1",
+            collection = "col1",
+            fieldName = "createdAt",
+            indexValue = -1,
+            indexName = "ignored_idx_name",
+            indexOptionsSupplier = UniqueUnnamedIndexOptionsSupplier.class)
+      })
+  private void setupUnnamedIndexOptionsSupplierTakesPrecedenceOverIndexName() {}
+
+  @MongoSetup(
+      indexes = {
+        @SearchIndex(
+            database = "db1",
+            collection = "col1",
+            fieldName = "createdAt",
+            indexValue = -1,
+            indexName = "ignored_idx_name",
+            indexOptionsSupplier = NullIndexOptionsSupplier.class)
+      })
+  private void setupNullIndexOptionsSupplierTakesPrecedenceOverIndexName() {}
 
   @MongoSetup(
       indexes = {@SearchIndex(database = "db1", collection = "col1", indexName = "ignored_name")})
@@ -399,10 +423,10 @@ class AbstractMongoDataLoaderExtensionSearchIndexTest {
   }
 
   @Test
-  void shouldOverrideIndexOptionsSupplierNameWhenIndexNamePropertyIsProvided() throws Exception {
+  void shouldPrioritizeIndexOptionsSupplierOverIndexNameWhenBothAreProvided() throws Exception {
     // GIVEN
     ExtensionContext extensionContext =
-        mockExtensionContext("setupIndexNameOverridesIndexOptionsSupplierName");
+        mockExtensionContext("setupIndexOptionsSupplierTakesPrecedenceOverIndexName");
 
     // WHEN
     tested.beforeEach(extensionContext);
@@ -414,8 +438,48 @@ class AbstractMongoDataLoaderExtensionSearchIndexTest {
         .createIndex(eq(new Document("createdAt", -1)), optionsCaptor.capture());
 
     IndexOptions capturedOptions = optionsCaptor.getValue();
-    assertEquals("override_idx_name", capturedOptions.getName());
+    assertEquals("custom_unique_idx", capturedOptions.getName());
     assertTrue(capturedOptions.isUnique());
+  }
+
+  @Test
+  void shouldIgnoreIndexNameWhenCustomIndexOptionsSupplierDoesNotSetName() throws Exception {
+    // GIVEN
+    ExtensionContext extensionContext =
+        mockExtensionContext("setupUnnamedIndexOptionsSupplierTakesPrecedenceOverIndexName");
+
+    // WHEN
+    tested.beforeEach(extensionContext);
+
+    // THEN
+    ArgumentCaptor<IndexOptions> optionsCaptor = ArgumentCaptor.forClass(IndexOptions.class);
+    verify(firstDbFirstCol, times(1)).dropIndexes();
+    verify(firstDbFirstCol, times(1))
+        .createIndex(eq(new Document("createdAt", -1)), optionsCaptor.capture());
+
+    IndexOptions capturedOptions = optionsCaptor.getValue();
+    assertNull(capturedOptions.getName());
+    assertTrue(capturedOptions.isUnique());
+  }
+
+  @Test
+  void shouldIgnoreIndexNameWhenCustomIndexOptionsSupplierReturnsNull() throws Exception {
+    // GIVEN
+    ExtensionContext extensionContext =
+        mockExtensionContext("setupNullIndexOptionsSupplierTakesPrecedenceOverIndexName");
+
+    // WHEN
+    tested.beforeEach(extensionContext);
+
+    // THEN
+    ArgumentCaptor<IndexOptions> optionsCaptor = ArgumentCaptor.forClass(IndexOptions.class);
+    verify(firstDbFirstCol, times(1)).dropIndexes();
+    verify(firstDbFirstCol, times(1))
+        .createIndex(eq(new Document("createdAt", -1)), optionsCaptor.capture());
+
+    IndexOptions capturedOptions = optionsCaptor.getValue();
+    assertNull(capturedOptions.getName());
+    assertFalse(capturedOptions.isUnique());
   }
 
   @Test
@@ -455,6 +519,24 @@ class AbstractMongoDataLoaderExtensionSearchIndexTest {
     @Override
     public IndexOptions get() {
       return new IndexOptions().name("custom_unique_idx").unique(true);
+    }
+  }
+
+  public static class UniqueUnnamedIndexOptionsSupplier implements Supplier<IndexOptions> {
+    public UniqueUnnamedIndexOptionsSupplier() {}
+
+    @Override
+    public IndexOptions get() {
+      return new IndexOptions().unique(true);
+    }
+  }
+
+  public static class NullIndexOptionsSupplier implements Supplier<IndexOptions> {
+    public NullIndexOptionsSupplier() {}
+
+    @Override
+    public IndexOptions get() {
+      return null;
     }
   }
 }
