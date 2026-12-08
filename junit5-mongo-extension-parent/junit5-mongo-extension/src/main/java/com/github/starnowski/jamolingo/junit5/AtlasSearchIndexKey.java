@@ -97,6 +97,9 @@ public class AtlasSearchIndexKey {
     private String collection;
     private String indexName;
 
+    /** Constructs a new Builder. */
+    public Builder() {}
+
     /**
      * Copies properties from an existing {@link AtlasSearchIndexKey}.
      *

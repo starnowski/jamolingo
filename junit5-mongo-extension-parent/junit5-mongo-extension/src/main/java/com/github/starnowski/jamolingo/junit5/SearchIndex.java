@@ -33,9 +33,10 @@ public @interface SearchIndex {
   String fieldName() default "";
 
   /**
-   * The optional custom name for the created index. When non-blank, it is applied to the resolved
-   * {@link IndexOptions} and takes precedence over any name configured by {@link
-   * #indexOptionsSupplier()}.
+   * The optional custom name for the created index. When non-blank, it is applied to the default
+   * {@link IndexOptions} only if {@link #indexOptionsSupplier()} is left at its default ({@link
+   * DefaultIndexOptionsSupplier}). Ignored when a custom {@link #indexOptionsSupplier()} is
+   * configured.
    *
    * @return the custom index name, or an empty string by default
    */
@@ -57,7 +58,8 @@ public @interface SearchIndex {
   Class<? extends Supplier<Bson>> bsonSupplier() default DefaultBsonSupplier.class;
 
   /**
-   * The optional supplier class providing a custom {@link IndexOptions} configuration.
+   * The optional supplier class providing a custom {@link IndexOptions} configuration. When a
+   * custom supplier is specified, it takes full precedence over {@link #indexName()}.
    *
    * @return the {@link IndexOptions} supplier class
    */

@@ -77,6 +77,9 @@ public class CachedAtlasSearchIndexDefinition {
     private String defValue;
     private String stateValue;
 
+    /** Constructs a new Builder. */
+    public Builder() {}
+
     /**
      * Copies properties from an existing {@link CachedAtlasSearchIndexDefinition}.
      *

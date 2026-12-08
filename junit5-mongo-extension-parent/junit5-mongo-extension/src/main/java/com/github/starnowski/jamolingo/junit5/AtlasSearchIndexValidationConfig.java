@@ -163,6 +163,9 @@ public class AtlasSearchIndexValidationConfig {
     private TimeUnit pollIntervalUnit = DEFAULT_POLL_INTERVAL_UNIT;
     private Map<String, String> properties = Collections.emptyMap();
 
+    /** Constructs a new Builder. */
+    public Builder() {}
+
     /**
      * Copies properties from an existing {@link AtlasSearchIndexValidationConfig}.
      *

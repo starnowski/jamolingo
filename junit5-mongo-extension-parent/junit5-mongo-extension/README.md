@@ -137,7 +137,6 @@ The primary entry point, applicable to test methods or test classes.
 *   `indexes`: Array of `@SearchIndex` entries for standard MongoDB indexes (default `{}`).
 *   `atlasSearchIndexes`: Array of `@AtlasSearchIndex` entries for Atlas Search indexes (default `{}`).
 *   `batchInsertToCollection`: Whether documents for a collection should be inserted in batch mode using `insertMany` (default `false`).
-*   `writeConcernW`: Write concern `w` option used when clearing collections (default `1`).
 
 ### `@MongoDocument`
 *   `database`: Name of the database.
@@ -149,9 +148,10 @@ Defines a standard MongoDB index on a target collection. Before creating the spe
 *   `database`: Name of the database.
 *   `collection`: Name of the collection.
 *   `fieldName`: Optional field name for a simple single-field index key definition (default `""`). Takes precedence over `bsonSupplier` when non-empty.
+*   `indexName`: Optional custom name for the created index (default `""`). Applied when non-blank only if `indexOptionsSupplier` is left at its default (`SearchIndex.DefaultIndexOptionsSupplier`); ignored when a custom `indexOptionsSupplier` is configured.
 *   `indexValue`: Index direction/value associated with `fieldName` (default `1` for ascending).
 *   `bsonSupplier`: Optional `Supplier<Bson>` class providing a custom index key specification (ignored if `fieldName` is non-empty).
-*   `indexOptionsSupplier`: Optional `Supplier<IndexOptions>` class providing custom `IndexOptions`.
+*   `indexOptionsSupplier`: Optional `Supplier<IndexOptions>` class providing custom `IndexOptions`. When a custom supplier is configured, it takes full precedence over `indexName`.
 
 ### `@AtlasSearchIndex`
 Defines a MongoDB Atlas Search index to be created, cached, and synchronized after document insertion.

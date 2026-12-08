@@ -29,15 +29,13 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 
 /**
  * A JUnit 5 extension that loads data, manages MongoDB indexes, and configures Atlas Search indexes
- * in MongoDB collections before each test method execution.
- *
- * <p>This extension looks for the {@link MongoSetup} annotation on the test method or test class.
- * If present, it retrieves the {@link MongoClient} from the implementation, manages any configured
- * MongoDB indexes, clears the specified collections, inserts the documents defined in the
- * annotation, ensures any configured Atlas Search indexes exist, and executes any configured Atlas
- * Search index synchronization validation strategies. Files specified in {@link
- * MongoDocument#bsonFilePath()} may contain either a single BSON document or an array of BSON
- * documents.
+ * in MongoDB collections before each test method execution. This extension looks for the {@link
+ * MongoSetup} annotation on the test method or test class. If present, it retrieves the {@link
+ * MongoClient} from the implementation, manages any configured MongoDB indexes, clears the
+ * specified collections, inserts the documents defined in the annotation, ensures any configured
+ * Atlas Search indexes exist, and executes any configured Atlas Search index synchronization
+ * validation strategies. Files specified in {@link MongoDocument#bsonFilePath()} may contain either
+ * a single BSON document or an array of BSON documents.
  */
 public abstract class AbstractMongoDataLoaderExtension implements BeforeEachCallback {
 
@@ -102,9 +100,8 @@ public abstract class AbstractMongoDataLoaderExtension implements BeforeEachCall
   protected abstract MongoClient resolveMongoClient();
 
   /**
-   * Executed before each test method.
-   *
-   * <p>Checks for the {@link MongoSetup} annotation and performs the data loading logic.
+   * Executed before each test method. Checks for the {@link MongoSetup} annotation and performs the
+   * data loading logic.
    *
    * @param context the extension context
    * @throws IllegalAccessException if accessing the test instance fails
@@ -163,10 +160,23 @@ public abstract class AbstractMongoDataLoaderExtension implements BeforeEachCall
     return defaultValidationConfig;
   }
 
+  /**
+   * Loads MongoDB test data, manages standard indexes, and configures Atlas Search indexes based on
+   * the provided {@link MongoSetup} annotation using the default validation configuration.
+   *
+   * @param annotation the {@link MongoSetup} annotation describing indexes and documents to load
+   */
   protected void loadData(MongoSetup annotation) {
     loadData(annotation, defaultValidationConfig);
   }
 
+  /**
+   * Loads MongoDB test data, manages standard indexes, and configures and validates Atlas Search
+   * indexes based on the provided {@link MongoSetup} annotation and validation configuration.
+   *
+   * @param annotation the {@link MongoSetup} annotation describing indexes and documents to load
+   * @param validationConfig the Atlas Search index synchronization validation configuration
+   */
   protected void loadData(
       MongoSetup annotation, AtlasSearchIndexValidationConfig validationConfig) {
     if (annotation != null) {
