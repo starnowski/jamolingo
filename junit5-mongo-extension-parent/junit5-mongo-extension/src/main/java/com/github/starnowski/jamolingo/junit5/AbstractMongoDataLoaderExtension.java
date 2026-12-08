@@ -201,9 +201,6 @@ public abstract class AbstractMongoDataLoaderExtension implements BeforeEachCall
                 Bson keys = resolveIndexKeys(searchIndex);
                 if (keys != null) {
                   IndexOptions indexOptions = resolveIndexOptions(searchIndex);
-                  if (searchIndex.indexName() != null && !searchIndex.indexName().isBlank()) {
-                    indexOptions.name(searchIndex.indexName());
-                  }
                   collection.createIndex(keys, indexOptions);
                 }
               }
@@ -301,10 +298,18 @@ public abstract class AbstractMongoDataLoaderExtension implements BeforeEachCall
   }
 
   private IndexOptions resolveIndexOptions(SearchIndex searchIndex) {
+    Class<? extends Supplier<IndexOptions>> supplierClass = searchIndex.indexOptionsSupplier();
     Supplier<IndexOptions> optionsSupplier =
-        instantiateSupplier(searchIndex.indexOptionsSupplier());
+        supplierClass != null ? instantiateSupplier(supplierClass) : null;
     IndexOptions options = optionsSupplier != null ? optionsSupplier.get() : null;
-    return options != null ? options : new IndexOptions();
+    IndexOptions resolvedOptions = options != null ? options : new IndexOptions();
+    if ((supplierClass == null
+            || SearchIndex.DefaultIndexOptionsSupplier.class.equals(supplierClass))
+        && searchIndex.indexName() != null
+        && !searchIndex.indexName().isBlank()) {
+      resolvedOptions.name(searchIndex.indexName());
+    }
+    return resolvedOptions;
   }
 
   /**
