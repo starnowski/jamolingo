@@ -135,6 +135,9 @@ public class AtlasSearchIndexValidationContext {
     private String indexName;
     private String[] validationProperty;
 
+    /** Constructs a new Builder. */
+    public Builder() {}
+
     /**
      * Copies properties from an existing {@link AtlasSearchIndexValidationContext}.
      *

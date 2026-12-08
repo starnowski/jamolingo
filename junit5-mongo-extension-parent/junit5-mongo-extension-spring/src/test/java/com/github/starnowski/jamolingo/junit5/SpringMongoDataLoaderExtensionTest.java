@@ -422,10 +422,22 @@ public class SpringMongoDataLoaderExtensionTest {
             collection = "first",
             fieldName = "parent",
             indexValue = -1,
-            indexName = "override_parent_index",
+            indexName = "ignored_parent_index",
             indexOptionsSupplier = UniqueNamedIndexOptionsSupplier.class)
       })
-  private void createSearchIndexOverridingOptionsSupplierName() {}
+  private void createSearchIndexPrioritizingOptionsSupplierOverIndexName() {}
+
+  @MongoSetup(
+      indexes = {
+        @SearchIndex(
+            database = "first",
+            collection = "first",
+            fieldName = "parent",
+            indexValue = -1,
+            indexName = "ignored_parent_index",
+            indexOptionsSupplier = UniqueUnnamedIndexOptionsSupplier.class)
+      })
+  private void createSearchIndexPrioritizingUnnamedOptionsSupplierOverIndexName() {}
 
   @MongoSetup(
       indexes = {
@@ -449,8 +461,13 @@ public class SpringMongoDataLoaderExtensionTest {
         Arguments.of(
             "createSearchIndexWithBlankIndexName", "parent_1", new Document("parent", 1), false),
         Arguments.of(
-            "createSearchIndexOverridingOptionsSupplierName",
-            "override_parent_index",
+            "createSearchIndexPrioritizingOptionsSupplierOverIndexName",
+            "supplier_unique_idx",
+            new Document("parent", -1),
+            true),
+        Arguments.of(
+            "createSearchIndexPrioritizingUnnamedOptionsSupplierOverIndexName",
+            "parent_-1",
             new Document("parent", -1),
             true),
         Arguments.of(
@@ -638,6 +655,15 @@ public class SpringMongoDataLoaderExtensionTest {
     @Override
     public IndexOptions get() {
       return new IndexOptions().name("supplier_unique_idx").unique(true);
+    }
+  }
+
+  public static class UniqueUnnamedIndexOptionsSupplier implements Supplier<IndexOptions> {
+    public UniqueUnnamedIndexOptionsSupplier() {}
+
+    @Override
+    public IndexOptions get() {
+      return new IndexOptions().unique(true);
     }
   }
 

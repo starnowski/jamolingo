@@ -16,6 +16,9 @@ public class Awaiter {
   private long pollInterval = 1;
   private TimeUnit pollIntervalUnit = SECONDS;
 
+  /** Constructs a new Awaiter with default wait and polling settings. */
+  public Awaiter() {}
+
   /**
    * Creates a new Awaiter instance with default settings (atMost 30 seconds, pollInterval 1
    * second).
