@@ -1,6 +1,7 @@
 package com.github.starnowski.jamolingo.core.operators.search;
 
 import com.github.starnowski.jamolingo.core.operators.OlingoOperatorResult;
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType;
 import java.util.List;
 import org.bson.conversions.Bson;
 
@@ -19,4 +20,9 @@ public interface SearchOperatorResult extends OlingoOperatorResult {
    * @return list of Bson objects representing the stages
    */
   List<Bson> getScoreFilterStages();
+
+  @Override
+  default OlingoOperatorType getOperatorType() {
+    return OlingoOperatorType.SEARCH;
+  }
 }

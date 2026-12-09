@@ -62,4 +62,20 @@ public interface OlingoOperatorResult {
   default List<UsedNavigationProperty> getUsedNavigationProperties() {
     return Collections.emptyList();
   }
+
+  /**
+   * Nested operator results that contribute to this operator's pipeline stages in order.
+   *
+   * @return list of nested operator results, empty list by default
+   */
+  default List<OlingoOperatorResult> getNestedOperatorResults() {
+    return Collections.emptyList();
+  }
+
+  /**
+   * Returns the type of this OData operator result.
+   *
+   * @return the operator type
+   */
+  OlingoOperatorType getOperatorType();
 }

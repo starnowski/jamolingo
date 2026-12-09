@@ -1,6 +1,13 @@
 package com.github.starnowski.jamolingo.core.operators.filter;
 
 import com.github.starnowski.jamolingo.core.operators.OlingoOperatorResult;
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType;
 
 /** Represents the result of processing an OData $filter system query option. */
-public interface FilterOperatorResult extends OlingoOperatorResult {}
+public interface FilterOperatorResult extends OlingoOperatorResult {
+
+  @Override
+  default OlingoOperatorType getOperatorType() {
+    return OlingoOperatorType.FILTER;
+  }
+}

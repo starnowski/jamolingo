@@ -1,6 +1,7 @@
 package com.github.starnowski.jamolingo.core.operators.count;
 
 import com.github.starnowski.jamolingo.core.operators.OlingoOperatorResult;
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType;
 
 /** Represents the result of processing an OData $count system query option. */
 public interface CountOperatorResult extends OlingoOperatorResult {
@@ -18,4 +19,9 @@ public interface CountOperatorResult extends OlingoOperatorResult {
    * @return true if $count is present and true, false otherwise
    */
   boolean isCountOptionPresent();
+
+  @Override
+  default OlingoOperatorType getOperatorType() {
+    return OlingoOperatorType.COUNT;
+  }
 }
