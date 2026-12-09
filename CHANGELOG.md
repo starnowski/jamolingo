@@ -26,6 +26,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+#### Core Module
+*   Added `com.github.starnowski.jamolingo.core.operators.OlingoOperatorType` enum [67](https://github.com/starnowski/jamolingo/issues/67)
+*   Added `getNestedOperatorResults()` and `getOperatorType()` methods to `com.github.starnowski.jamolingo.core.operators.OlingoOperatorResult` [67](https://github.com/starnowski/jamolingo/issues/67)
+*   Added `com.github.starnowski.jamolingo.core.operators.expand.ExpandNestedStageResult` and `com.github.starnowski.jamolingo.core.operators.expand.DefaultExpandNestedStageResult` (including `Builder`) types [67](https://github.com/starnowski/jamolingo/issues/67)
+*   Added `com.github.starnowski.jamolingo.core.operators.apply.ApplyNestedStageResult` and `com.github.starnowski.jamolingo.core.operators.apply.DefaultApplyNestedStageResult` (including `Builder`) types [67](https://github.com/starnowski/jamolingo/issues/67)
+*   Added new constructor for `com.github.starnowski.jamolingo.core.operators.apply.DefaultApplyOperatorResult` accepting `java.util.List<com.github.starnowski.jamolingo.core.operators.OlingoOperatorResult>` and `withNestedOperatorResults(List<OlingoOperatorResult>)` method to `com.github.starnowski.jamolingo.core.operators.apply.DefaultApplyOperatorResult.Builder` [67](https://github.com/starnowski/jamolingo/issues/67)
+
+### Changed
+
+#### Core Module
+*   Enhanced `com.github.starnowski.jamolingo.core.operators.expand.ODataExpandToMongoAggregationPipelineParser` and `$apply` parsers (`ODataApplyToMongoAggregationPipelineParser`, `ODataApplyToMongoAtlasSearchPipelineParser`, and `ApplyItemParser` implementations) to populate `getNestedOperatorResults()` in stage order [67](https://github.com/starnowski/jamolingo/issues/67)
+
 ## [0.10.3] - 2026-12-08
 
 ### Added
