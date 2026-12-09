@@ -1,6 +1,8 @@
 package com.github.starnowski.jamolingo.core.operators.apply;
 
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorResult;
 import com.github.starnowski.jamolingo.core.operators.UsedNavigationProperty;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -16,6 +18,7 @@ public class DefaultApplyOperatorResult implements ApplyOperatorResult {
   private final List<String> removedMongoDocumentProperties;
   private final boolean documentShapeRedefined;
   private final List<UsedNavigationProperty> usedNavigationProperties;
+  private final List<OlingoOperatorResult> nestedOperatorResults;
 
   /**
    * Constructs a new DefaultApplyOperatorResult.
@@ -69,6 +72,42 @@ public class DefaultApplyOperatorResult implements ApplyOperatorResult {
       List<String> removedMongoDocumentProperties,
       boolean documentShapeRedefined,
       List<UsedNavigationProperty> usedNavigationProperties) {
+    this(
+        stageObjects,
+        usedMongoDocumentProperties,
+        writtenMongoDocumentProperties,
+        addedMongoDocumentProperties,
+        removedMongoDocumentProperties,
+        documentShapeRedefined,
+        usedNavigationProperties,
+        Collections.emptyList());
+  }
+
+  /**
+   * Constructs a new DefaultApplyOperatorResult including used navigation properties and nested
+   * operator results.
+   *
+   * @param stageObjects the list of MongoDB aggregation pipeline stages
+   * @param usedMongoDocumentProperties the list of MongoDB document properties read by the operator
+   * @param writtenMongoDocumentProperties the list of MongoDB document properties written by the
+   *     operator
+   * @param addedMongoDocumentProperties the list of MongoDB document properties added by the
+   *     operator
+   * @param removedMongoDocumentProperties the list of MongoDB document properties removed by the
+   *     operator
+   * @param documentShapeRedefined true if the document shape is redefined, false otherwise
+   * @param usedNavigationProperties the list of navigation properties referenced by the operator
+   * @param nestedOperatorResults the list of nested operator results contributing to this operator
+   */
+  public DefaultApplyOperatorResult(
+      List<Bson> stageObjects,
+      List<String> usedMongoDocumentProperties,
+      List<String> writtenMongoDocumentProperties,
+      List<String> addedMongoDocumentProperties,
+      List<String> removedMongoDocumentProperties,
+      boolean documentShapeRedefined,
+      List<UsedNavigationProperty> usedNavigationProperties,
+      List<OlingoOperatorResult> nestedOperatorResults) {
     this.stageObjects =
         stageObjects != null ? Collections.unmodifiableList(stageObjects) : Collections.emptyList();
     this.usedMongoDocumentProperties =
@@ -91,6 +130,10 @@ public class DefaultApplyOperatorResult implements ApplyOperatorResult {
     this.usedNavigationProperties =
         usedNavigationProperties != null
             ? Collections.unmodifiableList(usedNavigationProperties)
+            : Collections.emptyList();
+    this.nestedOperatorResults =
+        nestedOperatorResults != null
+            ? Collections.unmodifiableList(new ArrayList<>(nestedOperatorResults))
             : Collections.emptyList();
   }
 
@@ -130,6 +173,11 @@ public class DefaultApplyOperatorResult implements ApplyOperatorResult {
   }
 
   @Override
+  public List<OlingoOperatorResult> getNestedOperatorResults() {
+    return nestedOperatorResults;
+  }
+
+  @Override
   public boolean equals(Object o) {
     if (this == o) return true;
     if (o == null || getClass() != o.getClass()) return false;
@@ -140,7 +188,8 @@ public class DefaultApplyOperatorResult implements ApplyOperatorResult {
         && Objects.equals(writtenMongoDocumentProperties, that.writtenMongoDocumentProperties)
         && Objects.equals(addedMongoDocumentProperties, that.addedMongoDocumentProperties)
         && Objects.equals(removedMongoDocumentProperties, that.removedMongoDocumentProperties)
-        && Objects.equals(usedNavigationProperties, that.usedNavigationProperties);
+        && Objects.equals(usedNavigationProperties, that.usedNavigationProperties)
+        && Objects.equals(nestedOperatorResults, that.nestedOperatorResults);
   }
 
   @Override
@@ -152,7 +201,8 @@ public class DefaultApplyOperatorResult implements ApplyOperatorResult {
         addedMongoDocumentProperties,
         removedMongoDocumentProperties,
         documentShapeRedefined,
-        usedNavigationProperties);
+        usedNavigationProperties,
+        nestedOperatorResults);
   }
 
   @Override
@@ -172,6 +222,8 @@ public class DefaultApplyOperatorResult implements ApplyOperatorResult {
         + documentShapeRedefined
         + ", usedNavigationProperties="
         + usedNavigationProperties
+        + ", nestedOperatorResults="
+        + nestedOperatorResults
         + '}';
   }
 
@@ -193,6 +245,7 @@ public class DefaultApplyOperatorResult implements ApplyOperatorResult {
     private List<String> removedMongoDocumentProperties = Collections.emptyList();
     private boolean documentShapeRedefined = false;
     private List<UsedNavigationProperty> usedNavigationProperties = Collections.emptyList();
+    private List<OlingoOperatorResult> nestedOperatorResults = Collections.emptyList();
 
     /**
      * Copies all properties from an existing DefaultApplyOperatorResult.
@@ -211,6 +264,7 @@ public class DefaultApplyOperatorResult implements ApplyOperatorResult {
           defaultApplyOperatorResult.removedMongoDocumentProperties;
       this.documentShapeRedefined = defaultApplyOperatorResult.documentShapeRedefined;
       this.usedNavigationProperties = defaultApplyOperatorResult.usedNavigationProperties;
+      this.nestedOperatorResults = defaultApplyOperatorResult.nestedOperatorResults;
       return this;
     }
 
@@ -293,6 +347,17 @@ public class DefaultApplyOperatorResult implements ApplyOperatorResult {
     }
 
     /**
+     * Sets the list of nested operator results contributing to this operator.
+     *
+     * @param nestedOperatorResults the list of nested operator results
+     * @return this builder
+     */
+    public Builder withNestedOperatorResults(List<OlingoOperatorResult> nestedOperatorResults) {
+      this.nestedOperatorResults = nestedOperatorResults;
+      return this;
+    }
+
+    /**
      * Builds a new DefaultApplyOperatorResult instance.
      *
      * @return the created DefaultApplyOperatorResult
@@ -305,7 +370,8 @@ public class DefaultApplyOperatorResult implements ApplyOperatorResult {
           addedMongoDocumentProperties,
           removedMongoDocumentProperties,
           documentShapeRedefined,
-          usedNavigationProperties);
+          usedNavigationProperties,
+          nestedOperatorResults);
     }
   }
 }

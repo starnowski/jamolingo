@@ -1,9 +1,11 @@
 package com.github.starnowski.jamolingo.core.operators.apply;
 
 import com.github.starnowski.jamolingo.core.api.EdmPropertyMongoPathResolver;
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorResult;
 import com.github.starnowski.jamolingo.core.operators.UsedNavigationProperty;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import org.apache.olingo.server.api.uri.queryoption.ApplyItem;
 import org.apache.olingo.server.api.uri.queryoption.ApplyOption;
@@ -49,6 +51,7 @@ public class ConcatItemParser implements ApplyItemParser {
     java.util.Set<String> removedProperties = new java.util.LinkedHashSet<>();
     java.util.Set<UsedNavigationProperty> usedNavigationProperties =
         new java.util.LinkedHashSet<>();
+    List<OlingoOperatorResult> branchResults = new ArrayList<>();
     boolean shapeRedefined = false;
 
     int index = 0;
@@ -56,6 +59,7 @@ public class ConcatItemParser implements ApplyItemParser {
       String facetKey = "concat_" + index++;
       ApplyOperatorResult innerResult =
           applyParser.parse(applyOption.getApplyItems(), edmMongoContextFacade);
+      branchResults.add(innerResult);
       facetDoc.put(facetKey, innerResult.getStageObjects());
       facetFields.add("$" + facetKey);
 
@@ -91,14 +95,48 @@ public class ConcatItemParser implements ApplyItemParser {
 
     List<Bson> stages = Arrays.asList(facetStage, projectStage, unwindStage, replaceRootStage);
 
+    List<String> usedPropertiesList = new ArrayList<>(usedProperties);
+    List<String> writtenPropertiesList = new ArrayList<>(writtenProperties);
+    List<String> addedPropertiesList = new ArrayList<>(addedProperties);
+    List<String> removedPropertiesList = new ArrayList<>(removedProperties);
+    List<UsedNavigationProperty> usedNavigationPropertiesList =
+        new ArrayList<>(usedNavigationProperties);
+
+    DefaultApplyNestedStageResult facetStageResult =
+        DefaultApplyNestedStageResult.builder()
+            .withStageObjects(Collections.singletonList(facetStage))
+            .withUsedMongoDocumentProperties(usedPropertiesList)
+            .withWrittenMongoDocumentProperties(writtenPropertiesList)
+            .withAddedMongoDocumentProperties(addedPropertiesList)
+            .withRemovedMongoDocumentProperties(removedPropertiesList)
+            .withDocumentShapeRedefined(shapeRedefined)
+            .withUsedNavigationProperties(usedNavigationPropertiesList)
+            .withNestedOperatorResults(branchResults)
+            .build();
+    DefaultApplyNestedStageResult projectStageResult =
+        DefaultApplyNestedStageResult.builder()
+            .withStageObjects(Collections.singletonList(projectStage))
+            .build();
+    DefaultApplyNestedStageResult unwindStageResult =
+        DefaultApplyNestedStageResult.builder()
+            .withStageObjects(Collections.singletonList(unwindStage))
+            .build();
+    DefaultApplyNestedStageResult replaceRootStageResult =
+        DefaultApplyNestedStageResult.builder()
+            .withStageObjects(Collections.singletonList(replaceRootStage))
+            .build();
+
     return DefaultApplyOperatorResult.builder()
         .withStageObjects(stages)
-        .withUsedMongoDocumentProperties(new ArrayList<>(usedProperties))
-        .withWrittenMongoDocumentProperties(new ArrayList<>(writtenProperties))
-        .withAddedMongoDocumentProperties(new ArrayList<>(addedProperties))
-        .withRemovedMongoDocumentProperties(new ArrayList<>(removedProperties))
+        .withUsedMongoDocumentProperties(usedPropertiesList)
+        .withWrittenMongoDocumentProperties(writtenPropertiesList)
+        .withAddedMongoDocumentProperties(addedPropertiesList)
+        .withRemovedMongoDocumentProperties(removedPropertiesList)
         .withDocumentShapeRedefined(shapeRedefined)
-        .withUsedNavigationProperties(new ArrayList<>(usedNavigationProperties))
+        .withUsedNavigationProperties(usedNavigationPropertiesList)
+        .withNestedOperatorResults(
+            Arrays.asList(
+                facetStageResult, projectStageResult, unwindStageResult, replaceRootStageResult))
         .build();
   }
 }

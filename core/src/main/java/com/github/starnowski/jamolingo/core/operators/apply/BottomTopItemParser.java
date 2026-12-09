@@ -129,11 +129,21 @@ public class BottomTopItemParser implements ApplyItemParser {
               "$unset", java.util.Arrays.asList("__jamolingo_totalsum", "__jamolingo_cumsum")));
     }
 
+    List<String> usedProperties = java.util.Collections.singletonList(mongoPath);
+    DefaultApplyNestedStageResult nestedStageResult =
+        DefaultApplyNestedStageResult.builder()
+            .withStageObjects(stages)
+            .withUsedMongoDocumentProperties(usedProperties)
+            .withDocumentShapeRedefined(false)
+            .withUsedNavigationProperties(usedNavigationProperties)
+            .build();
+
     return DefaultApplyOperatorResult.builder()
         .withStageObjects(stages)
-        .withUsedMongoDocumentProperties(java.util.Collections.singletonList(mongoPath))
+        .withUsedMongoDocumentProperties(usedProperties)
         .withDocumentShapeRedefined(false)
         .withUsedNavigationProperties(usedNavigationProperties)
+        .withNestedOperatorResults(java.util.Collections.singletonList(nestedStageResult))
         .build();
   }
 }

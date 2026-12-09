@@ -4,6 +4,7 @@ import com.github.starnowski.jamolingo.core.operators.search.ODataSearchToMongoA
 import com.github.starnowski.jamolingo.core.operators.search.ODataSearchToMongoAtlasSearchOptions;
 import com.github.starnowski.jamolingo.core.operators.search.ODataSearchToMongoAtlasSearchParser;
 import com.github.starnowski.jamolingo.core.operators.search.SearchOperatorResultForAtlasSearch;
+import java.util.Collections;
 
 /** ODataApplyToMongoAtlasSearchPipelineParser type. */
 public class ODataApplyToMongoAtlasSearchPipelineParser
@@ -63,6 +64,9 @@ public class ODataApplyToMongoAtlasSearchPipelineParser
         options != null
             ? parserToUse.parse(context.getSearch().getSearchOption(), options)
             : parserToUse.parse(context.getSearch().getSearchOption());
-    return DefaultApplyOperatorResult.builder().withStageObjects(result.getStageObjects()).build();
+    return DefaultApplyOperatorResult.builder()
+        .withStageObjects(result.getStageObjects())
+        .withNestedOperatorResults(Collections.singletonList(result))
+        .build();
   }
 }

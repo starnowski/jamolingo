@@ -1,8 +1,10 @@
 package com.github.starnowski.jamolingo.core.operators.apply;
 
 import com.github.starnowski.jamolingo.core.api.EdmPropertyMongoPathResolver;
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorResult;
 import com.github.starnowski.jamolingo.core.operators.UsedNavigationProperty;
 import com.github.starnowski.jamolingo.core.operators.expand.ODataExpandToMongoAggregationPipelineParser;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import org.apache.olingo.server.api.uri.queryoption.ApplyItem;
@@ -93,6 +95,7 @@ public class ODataApplyToMongoAggregationPipelineParser {
     java.util.Set<String> removedProperties = new java.util.LinkedHashSet<>();
     java.util.Set<UsedNavigationProperty> usedNavigationProperties =
         new java.util.LinkedHashSet<>();
+    List<OlingoOperatorResult> nestedOperatorResults = new ArrayList<>();
     boolean shapeRedefined = false;
 
     for (int i = 0; i < applyItems.size(); i++) {
@@ -101,6 +104,12 @@ public class ODataApplyToMongoAggregationPipelineParser {
       if (parser != null) {
         ApplyOperatorResult result = parser.parse(applyItem, edmMongoContextFacade);
         stages.addAll(result.getStageObjects());
+        if (result.getNestedOperatorResults() != null
+            && !result.getNestedOperatorResults().isEmpty()) {
+          nestedOperatorResults.addAll(result.getNestedOperatorResults());
+        } else if (result.getStageObjects() != null && !result.getStageObjects().isEmpty()) {
+          nestedOperatorResults.add(result);
+        }
 
         if (result.getUsedMongoDocumentProperties() != null) {
           usedProperties.addAll(result.getUsedMongoDocumentProperties());
@@ -131,6 +140,7 @@ public class ODataApplyToMongoAggregationPipelineParser {
         .withRemovedMongoDocumentProperties(new java.util.ArrayList<>(removedProperties))
         .withDocumentShapeRedefined(shapeRedefined)
         .withUsedNavigationProperties(new java.util.ArrayList<>(usedNavigationProperties))
+        .withNestedOperatorResults(nestedOperatorResults)
         .build();
   }
 

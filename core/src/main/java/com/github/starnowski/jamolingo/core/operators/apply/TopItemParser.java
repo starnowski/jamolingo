@@ -3,6 +3,7 @@ package com.github.starnowski.jamolingo.core.operators.apply;
 import com.github.starnowski.jamolingo.core.api.EdmPropertyMongoPathResolver;
 import com.github.starnowski.jamolingo.core.operators.top.OdataTopToMongoLimitParser;
 import com.github.starnowski.jamolingo.core.operators.top.TopOperatorResult;
+import java.util.Collections;
 import org.apache.olingo.server.api.uri.queryoption.ApplyItem;
 import org.apache.olingo.server.api.uri.queryoption.apply.Top;
 
@@ -28,6 +29,7 @@ public class TopItemParser implements ApplyItemParser {
         .withAddedMongoDocumentProperties(result.getAddedMongoDocumentProperties())
         .withRemovedMongoDocumentProperties(result.getRemovedMongoDocumentProperties())
         .withDocumentShapeRedefined(result.isDocumentShapeRedefined())
+        .withNestedOperatorResults(Collections.singletonList(result))
         .build();
   }
 }

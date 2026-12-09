@@ -51,16 +51,30 @@ public class ComputeItemParser implements ApplyItemParser {
       throw new RuntimeException("Failed to parse compute expression", e);
     }
 
+    java.util.List<org.bson.conversions.Bson> stages =
+        java.util.Collections.singletonList(new org.bson.Document("$addFields", addFieldsDoc));
+    java.util.List<String> usedProperties =
+        new java.util.ArrayList<>(visitor.getUsedMongoDBProperties());
+    java.util.List<com.github.starnowski.jamolingo.core.operators.UsedNavigationProperty>
+        usedNavigationProperties = new java.util.ArrayList<>(visitor.getUsedNavigationProperties());
+    DefaultApplyNestedStageResult nestedStageResult =
+        DefaultApplyNestedStageResult.builder()
+            .withStageObjects(stages)
+            .withUsedMongoDocumentProperties(usedProperties)
+            .withWrittenMongoDocumentProperties(addedProperties)
+            .withAddedMongoDocumentProperties(addedProperties)
+            .withDocumentShapeRedefined(false)
+            .withUsedNavigationProperties(usedNavigationProperties)
+            .build();
+
     return DefaultApplyOperatorResult.builder()
-        .withStageObjects(
-            java.util.Collections.singletonList(new org.bson.Document("$addFields", addFieldsDoc)))
-        .withUsedMongoDocumentProperties(
-            new java.util.ArrayList<>(visitor.getUsedMongoDBProperties()))
+        .withStageObjects(stages)
+        .withUsedMongoDocumentProperties(usedProperties)
         .withWrittenMongoDocumentProperties(addedProperties)
         .withAddedMongoDocumentProperties(addedProperties)
         .withDocumentShapeRedefined(false)
-        .withUsedNavigationProperties(
-            new java.util.ArrayList<>(visitor.getUsedNavigationProperties()))
+        .withUsedNavigationProperties(usedNavigationProperties)
+        .withNestedOperatorResults(java.util.Collections.singletonList(nestedStageResult))
         .build();
   }
 }

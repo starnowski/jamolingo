@@ -2,6 +2,7 @@ package com.github.starnowski.jamolingo.core.operators.apply;
 
 import com.github.starnowski.jamolingo.core.api.EdmPropertyMongoPathResolver;
 import com.github.starnowski.jamolingo.core.operators.NavigationPropertyExtractor;
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorResult;
 import com.github.starnowski.jamolingo.core.operators.UsedNavigationProperty;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -89,19 +90,37 @@ public class GroupByItemParser implements ApplyItemParser {
     Document groupStage = new Document("$group", groupStageDoc);
     Document projectStage = new Document("$project", projectStageDoc);
 
-    List<Bson> stages = new ArrayList<>();
-    stages.add(groupStage);
-    stages.add(projectStage);
+    List<Bson> groupByDirectStages = new ArrayList<>();
+    groupByDirectStages.add(groupStage);
+    groupByDirectStages.add(projectStage);
+
+    List<String> groupByWrittenProperties = new ArrayList<>(addedProperties);
+    groupByWrittenProperties.addAll(groupedMongoPaths);
+
+    DefaultApplyNestedStageResult groupByDirectStageResult =
+        DefaultApplyNestedStageResult.builder()
+            .withStageObjects(groupByDirectStages)
+            .withUsedMongoDocumentProperties(new ArrayList<>(usedProperties))
+            .withWrittenMongoDocumentProperties(groupByWrittenProperties)
+            .withAddedMongoDocumentProperties(new ArrayList<>(addedProperties))
+            .withDocumentShapeRedefined(true)
+            .withUsedNavigationProperties(new ArrayList<>(usedNavigationProperties))
+            .build();
+
+    List<OlingoOperatorResult> nestedOperatorResults = new ArrayList<>();
+    nestedOperatorResults.add(groupByDirectStageResult);
+
+    List<Bson> stages = new ArrayList<>(groupByDirectStages);
 
     List<String> finalUsedProperties = new ArrayList<>(usedProperties);
-    List<String> finalWrittenProperties = new ArrayList<>(addedProperties);
-    finalWrittenProperties.addAll(groupedMongoPaths);
+    List<String> finalWrittenProperties = new ArrayList<>(groupByWrittenProperties);
     List<String> finalAddedProperties = new ArrayList<>(addedProperties);
     List<String> finalRemovedProperties = new ArrayList<>();
 
     if (!remainingItems.isEmpty()) {
       ApplyOperatorResult innerResult = applyParser.parse(remainingItems, edmMongoContextFacade);
       stages.addAll(innerResult.getStageObjects());
+      nestedOperatorResults.add(innerResult);
       if (innerResult.getUsedMongoDocumentProperties() != null) {
         finalUsedProperties.addAll(innerResult.getUsedMongoDocumentProperties());
       }
@@ -127,6 +146,7 @@ public class GroupByItemParser implements ApplyItemParser {
         .withRemovedMongoDocumentProperties(finalRemovedProperties)
         .withDocumentShapeRedefined(true)
         .withUsedNavigationProperties(new ArrayList<>(usedNavigationProperties))
+        .withNestedOperatorResults(nestedOperatorResults)
         .build();
   }
 

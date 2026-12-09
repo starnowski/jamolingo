@@ -3,6 +3,7 @@ package com.github.starnowski.jamolingo.core.operators.apply;
 import com.github.starnowski.jamolingo.core.api.EdmPropertyMongoPathResolver;
 import com.github.starnowski.jamolingo.core.operators.skip.OdataSkipToMongoSkipParser;
 import com.github.starnowski.jamolingo.core.operators.skip.SkipOperatorResult;
+import java.util.Collections;
 import org.apache.olingo.server.api.uri.queryoption.ApplyItem;
 import org.apache.olingo.server.api.uri.queryoption.apply.Skip;
 
@@ -28,6 +29,7 @@ public class SkipItemParser implements ApplyItemParser {
         .withAddedMongoDocumentProperties(result.getAddedMongoDocumentProperties())
         .withRemovedMongoDocumentProperties(result.getRemovedMongoDocumentProperties())
         .withDocumentShapeRedefined(result.isDocumentShapeRedefined())
+        .withNestedOperatorResults(Collections.singletonList(result))
         .build();
   }
 }
