@@ -15,7 +15,8 @@ public class FilterItemParser implements ApplyItemParser {
   private final ODataFilterToMongoMatchParser filterParser = new ODataFilterToMongoMatchParser();
 
   /**
-   * Parses the filter apply item into an ApplyOperatorResult.
+   * Parses the filter apply item into an ApplyOperatorResult with the delegated
+   * FilterOperatorResult as a nested operator result.
    *
    * @param applyItem the filter apply item
    * @param edmMongoContextFacade the resolver for EDM property to MongoDB path

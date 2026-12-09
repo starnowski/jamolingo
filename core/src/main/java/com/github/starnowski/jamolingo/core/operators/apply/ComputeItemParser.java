@@ -7,7 +7,8 @@ import org.apache.olingo.server.api.uri.queryoption.ApplyItem;
 public class ComputeItemParser implements ApplyItemParser {
 
   /**
-   * Parses the compute apply item into an ApplyOperatorResult.
+   * Parses the compute apply item into an ApplyOperatorResult containing a nested
+   * ApplyNestedStageResult for the generated $addFields stage.
    *
    * @param applyItem the compute apply item
    * @param edmMongoContextFacade the resolver for EDM property to MongoDB path

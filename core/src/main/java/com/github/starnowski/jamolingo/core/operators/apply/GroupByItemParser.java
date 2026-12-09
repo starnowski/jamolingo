@@ -31,7 +31,9 @@ public class GroupByItemParser implements ApplyItemParser {
   }
 
   /**
-   * Parses the groupby apply item into an ApplyOperatorResult.
+   * Parses the groupby apply item into an ApplyOperatorResult containing a nested
+   * ApplyNestedStageResult for the $group and $project stages, followed by the nested
+   * ApplyOperatorResult when additional inner transformations are present.
    *
    * @param applyItem the groupby apply item
    * @param edmMongoContextFacade the resolver for EDM property to MongoDB path

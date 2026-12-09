@@ -57,6 +57,11 @@ public interface SelectOperatorResult extends OlingoOperatorResult {
    */
   Set<String> getAdditionalFields();
 
+  /**
+   * Returns {@link OlingoOperatorType#SELECT}.
+   *
+   * @return the SELECT operator type
+   */
   @Override
   default OlingoOperatorType getOperatorType() {
     return OlingoOperatorType.SELECT;

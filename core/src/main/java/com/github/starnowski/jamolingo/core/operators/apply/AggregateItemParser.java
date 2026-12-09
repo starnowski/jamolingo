@@ -26,7 +26,8 @@ import org.bson.conversions.Bson;
 public class AggregateItemParser implements ApplyItemParser {
 
   /**
-   * Parses the aggregate apply item into an ApplyOperatorResult.
+   * Parses the aggregate apply item into an ApplyOperatorResult containing a nested
+   * ApplyNestedStageResult for the generated stages.
    *
    * @param applyItem the aggregate apply item
    * @param edmMongoContextFacade the resolver for EDM property to MongoDB path

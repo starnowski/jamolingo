@@ -20,6 +20,11 @@ public interface CountOperatorResult extends OlingoOperatorResult {
    */
   boolean isCountOptionPresent();
 
+  /**
+   * Returns {@link OlingoOperatorType#COUNT}.
+   *
+   * @return the COUNT operator type
+   */
   @Override
   default OlingoOperatorType getOperatorType() {
     return OlingoOperatorType.COUNT;

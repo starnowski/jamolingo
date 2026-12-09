@@ -37,7 +37,8 @@ public class ExpandItemParser implements ApplyItemParser {
   }
 
   /**
-   * Parses the expand apply item into an ApplyOperatorResult.
+   * Parses the expand apply item into an ApplyOperatorResult with the delegated
+   * ExpandOperatorResult as a nested operator result.
    *
    * @param applyItem the expand apply item
    * @param edmMongoContextFacade the resolver for EDM property to MongoDB path

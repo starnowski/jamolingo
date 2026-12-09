@@ -58,11 +58,11 @@ public class ODataApplyToMongoAggregationPipelineParser {
 
   /**
    * Parses the apply option into an ApplyOperatorResult containing MongoDB aggregation pipeline
-   * stages.
+   * stages and ordered nested operator results.
    *
    * @param applyOption the apply query option
    * @param edmMongoContextFacade the resolver for EDM property to MongoDB path
-   * @return the apply operator result
+   * @return the apply operator result including nested operator results in stage order
    */
   public ApplyOperatorResult parse(
       ApplyOption applyOption, EdmPropertyMongoPathResolver edmMongoContextFacade) {
@@ -76,11 +76,11 @@ public class ODataApplyToMongoAggregationPipelineParser {
 
   /**
    * Parses the list of apply items into an ApplyOperatorResult containing MongoDB aggregation
-   * pipeline stages.
+   * pipeline stages and ordered nested operator results.
    *
    * @param applyItems the list of apply items to parse
    * @param edmMongoContextFacade the resolver for EDM property to MongoDB path
-   * @return the apply operator result
+   * @return the apply operator result including nested operator results in stage order
    */
   public ApplyOperatorResult parse(
       List<ApplyItem> applyItems, EdmPropertyMongoPathResolver edmMongoContextFacade) {

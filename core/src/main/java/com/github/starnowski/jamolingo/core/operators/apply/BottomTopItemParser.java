@@ -17,7 +17,8 @@ import org.bson.conversions.Bson;
 public class BottomTopItemParser implements ApplyItemParser {
 
   /**
-   * Parses the bottom/top apply item into an ApplyOperatorResult.
+   * Parses the bottom/top apply item into an ApplyOperatorResult containing a nested
+   * ApplyNestedStageResult for the generated stages.
    *
    * @param applyItem the bottom/top apply item
    * @param edmMongoContextFacade the resolver for EDM property to MongoDB path

@@ -28,7 +28,9 @@ public class ConcatItemParser implements ApplyItemParser {
   }
 
   /**
-   * Parses the concat apply item into an ApplyOperatorResult.
+   * Parses the concat apply item into an ApplyOperatorResult containing nested
+   * ApplyNestedStageResult entries for $facet (including per-branch ApplyOperatorResult instances),
+   * $project, $unwind, and $replaceRoot stages.
    *
    * @param applyItem the concat apply item
    * @param edmMongoContextFacade the resolver for EDM property to MongoDB path

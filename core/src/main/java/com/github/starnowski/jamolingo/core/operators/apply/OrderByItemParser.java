@@ -14,7 +14,8 @@ public class OrderByItemParser implements ApplyItemParser {
   private final OdataOrderByToMongoSortParser orderByParser = new OdataOrderByToMongoSortParser();
 
   /**
-   * Parses the orderby apply item into an ApplyOperatorResult.
+   * Parses the orderby apply item into an ApplyOperatorResult with the delegated
+   * OrderByOperatorResult as a nested operator result.
    *
    * @param applyItem the orderby apply item
    * @param edmMongoContextFacade the resolver for EDM property to MongoDB path

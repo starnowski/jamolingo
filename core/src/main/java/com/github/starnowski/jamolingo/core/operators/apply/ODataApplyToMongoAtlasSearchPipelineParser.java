@@ -40,8 +40,17 @@ public class ODataApplyToMongoAtlasSearchPipelineParser
     this.options = options;
   }
 
+  /**
+   * Parses the search apply item context into an ApplyOperatorResult delegating to the configured
+   * MongoDB Atlas Search parser and attaching the resulting SearchOperatorResultForAtlasSearch in
+   * nested operator results.
+   *
+   * @param context the search apply item context
+   * @return the apply operator result with the delegated search result as a nested operator result
+   * @throws IllegalArgumentException if no suitable Atlas Search parser is configured for the item
+   *     position in the pipeline
+   */
   @Override
-  /** parse method. */
   public ApplyOperatorResult parse(SearchApplyItemContext context) {
     ODataSearchToMongoAtlasSearchParser parserToUse;
     if (context.isFirstApplyItem()) {

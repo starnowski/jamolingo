@@ -58,10 +58,12 @@ public class ODataExpandToMongoAggregationPipelineParser {
       "_odata_merge_tmp_rootdata";
 
   /**
-   * Parses the given OData expand option into expansion operator result using default context.
+   * Parses the given OData expand option into an expansion operator result using default context.
+   * The returned result also exposes ordered nested operator results via {@link
+   * ExpandOperatorResult#getNestedOperatorResults()}.
    *
    * @param expandOption the expand option to parse
-   * @return the expansion operator result
+   * @return the expansion operator result containing generated stages and nested operator results
    * @throws ExpressionVisitException if an error occurs during expression visiting
    * @throws ODataApplicationException if an error occurs during parsing
    * @throws CannotHandleExpandWithApplyByGraphLookupException if an expand item contains an inner
@@ -73,14 +75,16 @@ public class ODataExpandToMongoAggregationPipelineParser {
   }
 
   /**
-   * Parses the given OData expand option into expansion operator result using provided context.
+   * Parses the given OData expand option into an expansion operator result using provided context.
    * This parser supports translating nested system query options such as $filter, $orderby, $top,
-   * $skip, $select, and $apply inside the $expand operator into appropriate MongoDB aggregation
-   * pipeline stages.
+   * $skip, $select, $search, and $apply inside the $expand operator into appropriate MongoDB
+   * aggregation pipeline stages. The returned result populates {@link
+   * ExpandOperatorResult#getNestedOperatorResults()} with the ordered nested operator results
+   * corresponding to the generated pipeline stages.
    *
    * @param expandOption the expand option to parse
    * @param expandParserContext the expand parser context
-   * @return the expansion operator result
+   * @return the expansion operator result containing generated stages and nested operator results
    * @throws ExpressionVisitException if an error occurs during expression visiting
    * @throws ODataApplicationException if an error occurs during parsing
    * @throws CannotHandleExpandWithApplyByGraphLookupException if an expand item contains an inner

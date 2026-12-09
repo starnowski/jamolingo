@@ -10,6 +10,11 @@ import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType;
  */
 public interface ExpandNestedStageResult extends OlingoOperatorResult {
 
+  /**
+   * Returns {@link OlingoOperatorType#EXPAND_NESTED_STAGE}.
+   *
+   * @return the EXPAND_NESTED_STAGE operator type
+   */
   @Override
   default OlingoOperatorType getOperatorType() {
     return OlingoOperatorType.EXPAND_NESTED_STAGE;

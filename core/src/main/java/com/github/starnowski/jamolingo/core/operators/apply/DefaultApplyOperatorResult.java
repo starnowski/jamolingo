@@ -247,6 +247,9 @@ public class DefaultApplyOperatorResult implements ApplyOperatorResult {
     private List<UsedNavigationProperty> usedNavigationProperties = Collections.emptyList();
     private List<OlingoOperatorResult> nestedOperatorResults = Collections.emptyList();
 
+    /** Creates a new Builder instance. */
+    public Builder() {}
+
     /**
      * Copies all properties from an existing DefaultApplyOperatorResult.
      *

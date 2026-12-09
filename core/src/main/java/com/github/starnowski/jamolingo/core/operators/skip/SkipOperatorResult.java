@@ -13,6 +13,11 @@ public interface SkipOperatorResult extends OlingoOperatorResult {
    */
   int getSkipValue();
 
+  /**
+   * Returns {@link OlingoOperatorType#SKIP}.
+   *
+   * @return the SKIP operator type
+   */
   @Override
   default OlingoOperatorType getOperatorType() {
     return OlingoOperatorType.SKIP;

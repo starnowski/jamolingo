@@ -13,6 +13,11 @@ public interface TopOperatorResult extends OlingoOperatorResult {
    */
   int getTopValue();
 
+  /**
+   * Returns {@link OlingoOperatorType#TOP}.
+   *
+   * @return the TOP operator type
+   */
   @Override
   default OlingoOperatorType getOperatorType() {
     return OlingoOperatorType.TOP;
