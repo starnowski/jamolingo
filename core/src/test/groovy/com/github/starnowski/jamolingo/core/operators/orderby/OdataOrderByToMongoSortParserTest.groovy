@@ -4,6 +4,7 @@ import com.github.starnowski.jamolingo.core.AbstractSpecification
 import com.github.starnowski.jamolingo.core.context.DefaultEdmMongoContextFacade
 import com.github.starnowski.jamolingo.core.context.EntityPropertiesMongoPathContextBuilder
 import com.github.starnowski.jamolingo.core.mapping.ODataMongoMappingFactory
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType
 import com.github.starnowski.jamolingo.core.operators.UsedNavigationProperty
 import com.github.starnowski.jamolingo.core.operators.orderby.DefaultOdataOrderByToMongoSortParserContext
 import com.github.starnowski.jamolingo.core.operators.orderby.SortProperty
@@ -32,6 +33,8 @@ class OdataOrderByToMongoSortParserTest extends AbstractSpecification {
 
         then:
             result.getStageObjects().get(0) == expectedBson
+            result.getOperatorType() == OlingoOperatorType.ORDERBY
+            result.getNestedOperatorResults().isEmpty()
 
         where:
             [bsonFile, edmConfigFile, orderByClause] << testCases()

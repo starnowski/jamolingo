@@ -1,6 +1,7 @@
 package com.github.starnowski.jamolingo.core.operators.search
 
 import com.github.starnowski.jamolingo.core.AbstractSpecification
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType
 import com.mongodb.MongoClientSettings
 import org.apache.olingo.commons.api.edm.Edm
 import org.apache.olingo.server.api.OData
@@ -63,6 +64,8 @@ class ODataSearchToMongoAtlasSearchParserTest extends AbstractSpecification {
         result.getStageObjects().get(1) == result.getScoreFilterStages().get(0)
         result.getStageObjects().get(2) == result.getScoreFilterStages().get(1)
         result.getAddedMongoDocumentProperties() == ["jamolingo_search_score"]
+        result.getOperatorType() == OlingoOperatorType.SEARCH
+        result.getNestedOperatorResults().isEmpty()
     }
 
     def "should return separate search and score filter stages with custom score field name"(){

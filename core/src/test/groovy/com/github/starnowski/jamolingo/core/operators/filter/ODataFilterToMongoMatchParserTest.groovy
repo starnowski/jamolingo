@@ -1,6 +1,7 @@
 package com.github.starnowski.jamolingo.core.operators.filter
 
 import com.github.starnowski.jamolingo.core.AbstractSpecification
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType
 import com.github.starnowski.jamolingo.core.operators.UsedNavigationProperty
 import com.mongodb.MongoClientSettings
 import org.apache.olingo.commons.api.edm.Edm
@@ -56,6 +57,8 @@ class ODataFilterToMongoMatchParserTest extends AbstractSpecification {
 
         then:
             [((Document)result.getStageObjects().get(0)).toJson(settings, codec)] == [((Document)expectedBson).toJson(settings, codec)]
+            result.getOperatorType() == OlingoOperatorType.FILTER
+            result.getNestedOperatorResults().isEmpty()
 
         where:
             [filter, bson] << oneToOneEdmPathsMappings()

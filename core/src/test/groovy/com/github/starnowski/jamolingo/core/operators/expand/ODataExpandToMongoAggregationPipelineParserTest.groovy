@@ -2,6 +2,7 @@ package com.github.starnowski.jamolingo.core.operators.expand
 
 import com.github.starnowski.jamolingo.common.beans.KeyValue
 import com.github.starnowski.jamolingo.core.AbstractSpecification
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType
 import com.github.starnowski.jamolingo.core.operators.UsedNavigationProperty
 import com.github.starnowski.jamolingo.core.operators.apply.ApplySearchToMongoPipelineParser
 import com.github.starnowski.jamolingo.core.operators.apply.ODataApplyToMongoAtlasSearchPipelineParser
@@ -20,6 +21,7 @@ import org.apache.olingo.server.core.uri.parser.Parser
 import org.bson.Document
 import org.bson.conversions.Bson
 import spock.lang.Unroll
+import java.util.stream.Collectors
 
 class ODataExpandToMongoAggregationPipelineParserTest extends AbstractSpecification {
 
@@ -896,6 +898,11 @@ class ODataExpandToMongoAggregationPipelineParserTest extends AbstractSpecificat
         then:
         result.getUsedNavigationProperties() == expectedNavProps
 
+        and: "result object should contains results nested object with the right order"
+        result.getOperatorType() == OlingoOperatorType.EXPAND
+        !result.getNestedOperatorResults().isEmpty()
+        result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
+
         where:
         expandQuery | expectedNavProps
         '$expand=category' | [
@@ -958,6 +965,127 @@ class ODataExpandToMongoAggregationPipelineParserTest extends AbstractSpecificat
                         .withForeignKeyProperty("_id")
                         .build()
         ]
+    }
+
+    def "should populate nestedOperatorResults with exact operator types and order for lookup expand with all inner options"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_tree.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("treeType1s", "\$expand=children(\$apply=filter(index gt 0);\$search=foo;\$filter=index lt 10;\$orderby=index desc;\$skip=1;\$top=5;\$expand=treeType2s;\$select=index)", null, null)
+        def context = DefaultExpandParserContext.builder()
+                .withGlobalLookupSearchParser(createLookupSearchParser("MyService.TreeType1", "default", ["name"]))
+                .build()
+        def parser = new ODataExpandToMongoAggregationPipelineParser()
+
+        when:
+        def result = parser.parse(uriInfo.getExpandOption(), context)
+
+        then:
+        result.getOperatorType() == OlingoOperatorType.EXPAND
+        result.getNestedOperatorResults().size() == 1
+        result.getNestedOperatorResults()[0] instanceof ExpandNestedStageResult
+        result.getNestedOperatorResults()[0].getOperatorType() == OlingoOperatorType.EXPAND_NESTED_STAGE
+
+        and: "result object should contains results nested object with the right order"
+        result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
+
+        and: "lookup nested stage should contain inner pipeline operator results in exact order"
+        def lookupResult = result.getNestedOperatorResults()[0]
+        def innerTypes = lookupResult.getNestedOperatorResults().collect { it.getOperatorType() }
+        innerTypes == [
+                OlingoOperatorType.APPLY,
+                OlingoOperatorType.SEARCH,
+                OlingoOperatorType.FILTER,
+                OlingoOperatorType.ORDERBY,
+                OlingoOperatorType.SKIP,
+                OlingoOperatorType.TOP,
+                OlingoOperatorType.EXPAND,
+                OlingoOperatorType.SELECT,
+                OlingoOperatorType.EXPAND_NESTED_STAGE
+        ]
+        def lookupPipeline = ((Document) ((Document) result.getStageObjects()[0]).get("\$lookup")).getList("pipeline", Bson.class)
+        lookupPipeline == lookupResult.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
+    }
+
+    def "should populate nestedOperatorResults for single-valued navigation property and multiple expand items"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_tree.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("treeType1s", "\$expand=category,children", null, null)
+        def parser = new ODataExpandToMongoAggregationPipelineParser()
+
+        when:
+        def result = parser.parse(uriInfo.getExpandOption())
+
+        then:
+        result.getOperatorType() == OlingoOperatorType.EXPAND
+        result.getNestedOperatorResults().collect { it.getOperatorType() } == [
+                OlingoOperatorType.EXPAND_NESTED_STAGE,
+                OlingoOperatorType.EXPAND_NESTED_STAGE,
+                OlingoOperatorType.EXPAND_NESTED_STAGE
+        ]
+
+        and: "result object should contains results nested object with the right order"
+        result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
+    }
+
+    def "should populate nestedOperatorResults recursively for multi-level lookup expand"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_tree.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("treeType1s", "\$expand=children(\$levels=2;\$filter=index gt 1)", null, null)
+        def context = DefaultExpandParserContext.builder()
+                .withUseLookupForLevelGreaterThanOne(true)
+                .build()
+        def parser = new ODataExpandToMongoAggregationPipelineParser()
+
+        when:
+        def result = parser.parse(uriInfo.getExpandOption(), context)
+
+        then:
+        result.getOperatorType() == OlingoOperatorType.EXPAND
+        result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
+
+        def outerLookup = result.getNestedOperatorResults()[0]
+        outerLookup.getOperatorType() == OlingoOperatorType.EXPAND_NESTED_STAGE
+        outerLookup.getNestedOperatorResults().collect { it.getOperatorType() } == [
+                OlingoOperatorType.FILTER,
+                OlingoOperatorType.EXPAND_NESTED_STAGE
+        ]
+        def outerPipeline = ((Document) ((Document) result.getStageObjects()[0]).get("\$lookup")).getList("pipeline", Bson.class)
+        outerPipeline == outerLookup.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
+
+        def innerLookup = outerLookup.getNestedOperatorResults()[1]
+        innerLookup.getNestedOperatorResults().collect { it.getOperatorType() } == [OlingoOperatorType.FILTER]
+    }
+
+    def "should populate nestedOperatorResults for graphLookup with filter, orderby, top, skip, select, and nested expand"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_tree.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("treeType1s", "\$expand=children(\$levels=2;\$filter=index gt 0;\$orderby=index desc;\$top=5;\$skip=1;\$select=index;\$expand=category)", null, null)
+        def context = DefaultExpandParserContext.builder()
+                .withUseLookupForLevelGreaterThanOne(false)
+                .build()
+        def parser = new ODataExpandToMongoAggregationPipelineParser()
+
+        when:
+        def result = parser.parse(uriInfo.getExpandOption(), context)
+
+        then:
+        result.getOperatorType() == OlingoOperatorType.EXPAND
+        !result.getNestedOperatorResults().isEmpty()
+
+        and: "result object should contains results nested object with the right order"
+        result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
+
+        and: "nested results include the nested EXPAND operator result and orderby nested result"
+        result.getNestedOperatorResults().any { it.getOperatorType() == OlingoOperatorType.EXPAND }
+        result.getNestedOperatorResults().any { it.getOperatorType() == OlingoOperatorType.EXPAND_NESTED_STAGE }
+        def sortArrayNestedStage = result.getNestedOperatorResults().find {
+            !it.getNestedOperatorResults().isEmpty() && it.getNestedOperatorResults()[0].getOperatorType() == OlingoOperatorType.ORDERBY
+        }
+        sortArrayNestedStage != null
     }
 
     private static ApplySearchToMongoPipelineParser createApplySearchParser(String indexName, List<String> paths) {

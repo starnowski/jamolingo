@@ -1,6 +1,7 @@
 package com.github.starnowski.jamolingo.core.operators.top
 
 import com.github.starnowski.jamolingo.core.AbstractSpecification
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType
 import org.apache.olingo.commons.api.edm.Edm
 import org.apache.olingo.server.api.OData
 import org.apache.olingo.server.api.uri.UriInfo
@@ -25,6 +26,8 @@ class OdataTopToMongoLimitParserTest extends AbstractSpecification {
         result.getTopValue() == topValue
         result.getStageObjects().size() == 1
         result.getStageObjects().get(0) == new Document("\$limit", topValue)
+        result.getOperatorType() == OlingoOperatorType.TOP
+        result.getNestedOperatorResults().isEmpty()
 
         where:
         topValue << [1, 5, 10, 100]
@@ -40,5 +43,7 @@ class OdataTopToMongoLimitParserTest extends AbstractSpecification {
         then:
         result.getTopValue() == 0
         result.getStageObjects().isEmpty()
+        result.getOperatorType() == OlingoOperatorType.TOP
+        result.getNestedOperatorResults().isEmpty()
     }
 }
