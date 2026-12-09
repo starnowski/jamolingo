@@ -4,6 +4,7 @@ import com.github.starnowski.jamolingo.core.AbstractSpecification
 import com.github.starnowski.jamolingo.core.context.DefaultEdmMongoContextFacade
 import com.github.starnowski.jamolingo.core.context.EntityPropertiesMongoPathContextBuilder
 import com.github.starnowski.jamolingo.core.mapping.ODataMongoMappingFactory
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType
 import com.github.starnowski.jamolingo.core.operators.UsedNavigationProperty
 import com.github.starnowski.jamolingo.core.operators.select.DefaultOdataSelectToMongoProjectParserContext
 import org.apache.olingo.commons.api.edm.Edm
@@ -39,6 +40,8 @@ class OdataSelectToMongoProjectParserTest extends AbstractSpecification {
 
         then:
             result.getStageObject() == expectedBson
+            result.getOperatorType() == OlingoOperatorType.SELECT
+            result.getNestedOperatorResults().isEmpty()
 
         where:
             [bsonFile, edmConfigFile, selectFields] << oneToOneEdmPathsMappings()

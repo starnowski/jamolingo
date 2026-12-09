@@ -4,6 +4,7 @@ import com.github.starnowski.jamolingo.core.api.EdmMongoContextFacade;
 import com.github.starnowski.jamolingo.core.api.EdmPropertyMongoPathResolver;
 import com.github.starnowski.jamolingo.core.operators.orderby.OdataOrderByToMongoSortParser;
 import com.github.starnowski.jamolingo.core.operators.orderby.OrderByOperatorResult;
+import java.util.Collections;
 import org.apache.olingo.server.api.uri.queryoption.ApplyItem;
 import org.apache.olingo.server.api.uri.queryoption.apply.OrderBy;
 
@@ -13,7 +14,8 @@ public class OrderByItemParser implements ApplyItemParser {
   private final OdataOrderByToMongoSortParser orderByParser = new OdataOrderByToMongoSortParser();
 
   /**
-   * Parses the orderby apply item into an ApplyOperatorResult.
+   * Parses the orderby apply item into an ApplyOperatorResult with the delegated
+   * OrderByOperatorResult as a nested operator result.
    *
    * @param applyItem the orderby apply item
    * @param edmMongoContextFacade the resolver for EDM property to MongoDB path
@@ -50,6 +52,7 @@ public class OrderByItemParser implements ApplyItemParser {
         .withRemovedMongoDocumentProperties(result.getRemovedMongoDocumentProperties())
         .withDocumentShapeRedefined(result.isDocumentShapeRedefined())
         .withUsedNavigationProperties(result.getUsedNavigationProperties())
+        .withNestedOperatorResults(Collections.singletonList(result))
         .build();
   }
 }

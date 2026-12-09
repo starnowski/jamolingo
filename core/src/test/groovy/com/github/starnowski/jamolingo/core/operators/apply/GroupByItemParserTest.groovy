@@ -1,6 +1,8 @@
 package com.github.starnowski.jamolingo.core.operators.apply
 
 import com.github.starnowski.jamolingo.core.api.EdmPropertyMongoPathResolver
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType
+import java.util.stream.Collectors
 import org.apache.olingo.server.api.uri.queryoption.ApplyItem
 import org.apache.olingo.server.api.uri.queryoption.apply.GroupBy
 import org.apache.olingo.server.api.uri.queryoption.apply.GroupByItem
@@ -67,6 +69,11 @@ class GroupByItemParserTest extends Specification {
             assert projectDoc.get(mongoPath) == '$_id.' + mongoPath
         }
 
+        and: "result object should contains results nested object with the right order"
+        result.getOperatorType() == OlingoOperatorType.APPLY
+        result.getNestedOperatorResults().collect { it.getOperatorType() } == [OlingoOperatorType.APPLY_ITEM]
+        result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
+
         where:
         description                  | edmPaths                     | expectedMongoPaths
         "simple property"            | ["prop1"]                    | ["prop1"]
@@ -117,6 +124,11 @@ class GroupByItemParserTest extends Specification {
         projectDoc.get('prop1') == '$_id.prop1'
 
         result.stageObjects[2] == innerStage
+
+        and: "result object should contains results nested object with the right order"
+        result.getOperatorType() == OlingoOperatorType.APPLY
+        result.getNestedOperatorResults().collect { it.getOperatorType() } == [OlingoOperatorType.APPLY_ITEM, OlingoOperatorType.APPLY]
+        result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
     }
 
     def "should correctly parse count_distinct method"() {

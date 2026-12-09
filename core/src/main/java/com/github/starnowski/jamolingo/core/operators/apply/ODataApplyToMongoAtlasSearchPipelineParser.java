@@ -4,6 +4,7 @@ import com.github.starnowski.jamolingo.core.operators.search.ODataSearchToMongoA
 import com.github.starnowski.jamolingo.core.operators.search.ODataSearchToMongoAtlasSearchOptions;
 import com.github.starnowski.jamolingo.core.operators.search.ODataSearchToMongoAtlasSearchParser;
 import com.github.starnowski.jamolingo.core.operators.search.SearchOperatorResultForAtlasSearch;
+import java.util.Collections;
 
 /** ODataApplyToMongoAtlasSearchPipelineParser type. */
 public class ODataApplyToMongoAtlasSearchPipelineParser
@@ -39,8 +40,17 @@ public class ODataApplyToMongoAtlasSearchPipelineParser
     this.options = options;
   }
 
+  /**
+   * Parses the search apply item context into an ApplyOperatorResult delegating to the configured
+   * MongoDB Atlas Search parser and attaching the resulting SearchOperatorResultForAtlasSearch in
+   * nested operator results.
+   *
+   * @param context the search apply item context
+   * @return the apply operator result with the delegated search result as a nested operator result
+   * @throws IllegalArgumentException if no suitable Atlas Search parser is configured for the item
+   *     position in the pipeline
+   */
   @Override
-  /** parse method. */
   public ApplyOperatorResult parse(SearchApplyItemContext context) {
     ODataSearchToMongoAtlasSearchParser parserToUse;
     if (context.isFirstApplyItem()) {
@@ -63,6 +73,9 @@ public class ODataApplyToMongoAtlasSearchPipelineParser
         options != null
             ? parserToUse.parse(context.getSearch().getSearchOption(), options)
             : parserToUse.parse(context.getSearch().getSearchOption());
-    return DefaultApplyOperatorResult.builder().withStageObjects(result.getStageObjects()).build();
+    return DefaultApplyOperatorResult.builder()
+        .withStageObjects(result.getStageObjects())
+        .withNestedOperatorResults(Collections.singletonList(result))
+        .build();
   }
 }

@@ -7,6 +7,7 @@ import com.github.starnowski.jamolingo.core.operators.expand.ExpandOperatorResul
 import com.github.starnowski.jamolingo.core.operators.expand.ExpandParserContext;
 import com.github.starnowski.jamolingo.core.operators.expand.ODataExpandToMongoAggregationPipelineParser;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
@@ -36,7 +37,8 @@ public class ExpandItemParser implements ApplyItemParser {
   }
 
   /**
-   * Parses the expand apply item into an ApplyOperatorResult.
+   * Parses the expand apply item into an ApplyOperatorResult with the delegated
+   * ExpandOperatorResult as a nested operator result.
    *
    * @param applyItem the expand apply item
    * @param edmMongoContextFacade the resolver for EDM property to MongoDB path
@@ -97,6 +99,7 @@ public class ExpandItemParser implements ApplyItemParser {
           .withRemovedMongoDocumentProperties(result.getRemovedMongoDocumentProperties())
           .withDocumentShapeRedefined(result.isDocumentShapeRedefined())
           .withUsedNavigationProperties(result.getUsedNavigationProperties())
+          .withNestedOperatorResults(Collections.singletonList(result))
           .build();
     } catch (ODataApplicationException | ExpressionVisitException e) {
       throw new RuntimeException("Failed to parse expand item", e);

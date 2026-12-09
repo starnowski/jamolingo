@@ -1,6 +1,7 @@
 package com.github.starnowski.jamolingo.core.operators.expand
 
 import com.github.starnowski.jamolingo.core.AbstractSpecification
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType
 import com.github.starnowski.jamolingo.core.operators.expand.ODataExpandToMongoAggregationPipelineParser.DefaultExpandParserContext
 import com.mongodb.MongoClientSettings
 import org.apache.olingo.commons.api.edm.Edm
@@ -18,6 +19,7 @@ import spock.lang.Unroll
 import org.bson.BsonArray
 import org.bson.BsonDocument
 import org.bson.codecs.BsonArrayCodec
+import java.util.stream.Collectors
 
 class ODataExpandToMongoAggregationPipelineParserTreeRelationsTest extends AbstractSpecification {
 
@@ -84,6 +86,11 @@ class ODataExpandToMongoAggregationPipelineParserTreeRelationsTest extends Abstr
         
         actualJsonNormalized == expectedJsonNormalized
 
+        and: "result object should contains results nested object with the right order"
+        result.getOperatorType() == OlingoOperatorType.EXPAND
+        !result.getNestedOperatorResults().isEmpty()
+        result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
+
         where:
         [expandQuery, expectedPipelineBsonArray] << graphLookupEdmPathsMappings()
     }
@@ -116,6 +123,11 @@ class ODataExpandToMongoAggregationPipelineParserTreeRelationsTest extends Abstr
         def expectedJsonNormalized = convertToFormattedJsonArray(sortKeys(expectedList) as List<Document>)
         
         actualJsonNormalized == expectedJsonNormalized
+
+        and: "result object should contains results nested object with the right order"
+        result.getOperatorType() == OlingoOperatorType.EXPAND
+        !result.getNestedOperatorResults().isEmpty()
+        result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
 
         where:
         [expandQuery, expectedPipelineBsonArray] << lookupMultiLevelEdmPathsMappings()

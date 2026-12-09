@@ -17,7 +17,8 @@ import org.bson.conversions.Bson;
 public class BottomTopItemParser implements ApplyItemParser {
 
   /**
-   * Parses the bottom/top apply item into an ApplyOperatorResult.
+   * Parses the bottom/top apply item into an ApplyOperatorResult containing a nested
+   * ApplyNestedStageResult for the generated stages.
    *
    * @param applyItem the bottom/top apply item
    * @param edmMongoContextFacade the resolver for EDM property to MongoDB path
@@ -129,11 +130,21 @@ public class BottomTopItemParser implements ApplyItemParser {
               "$unset", java.util.Arrays.asList("__jamolingo_totalsum", "__jamolingo_cumsum")));
     }
 
+    List<String> usedProperties = java.util.Collections.singletonList(mongoPath);
+    DefaultApplyNestedStageResult nestedStageResult =
+        DefaultApplyNestedStageResult.builder()
+            .withStageObjects(stages)
+            .withUsedMongoDocumentProperties(usedProperties)
+            .withDocumentShapeRedefined(false)
+            .withUsedNavigationProperties(usedNavigationProperties)
+            .build();
+
     return DefaultApplyOperatorResult.builder()
         .withStageObjects(stages)
-        .withUsedMongoDocumentProperties(java.util.Collections.singletonList(mongoPath))
+        .withUsedMongoDocumentProperties(usedProperties)
         .withDocumentShapeRedefined(false)
         .withUsedNavigationProperties(usedNavigationProperties)
+        .withNestedOperatorResults(java.util.Collections.singletonList(nestedStageResult))
         .build();
   }
 }

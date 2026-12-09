@@ -1,6 +1,7 @@
 package com.github.starnowski.jamolingo.core.operators.select;
 
 import com.github.starnowski.jamolingo.core.operators.OlingoOperatorResult;
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType;
 import java.util.Set;
 import org.bson.conversions.Bson;
 
@@ -55,4 +56,14 @@ public interface SelectOperatorResult extends OlingoOperatorResult {
    * @return set of additional fields
    */
   Set<String> getAdditionalFields();
+
+  /**
+   * Returns {@link OlingoOperatorType#SELECT}.
+   *
+   * @return the SELECT operator type
+   */
+  @Override
+  default OlingoOperatorType getOperatorType() {
+    return OlingoOperatorType.SELECT;
+  }
 }

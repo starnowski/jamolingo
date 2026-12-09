@@ -7,6 +7,7 @@ import com.github.starnowski.jamolingo.core.operators.filter.DefaultMongoFilterV
 import com.github.starnowski.jamolingo.core.operators.filter.MongoFilterVisitor;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -25,7 +26,8 @@ import org.bson.conversions.Bson;
 public class AggregateItemParser implements ApplyItemParser {
 
   /**
-   * Parses the aggregate apply item into an ApplyOperatorResult.
+   * Parses the aggregate apply item into an ApplyOperatorResult containing a nested
+   * ApplyNestedStageResult for the generated stages.
    *
    * @param applyItem the aggregate apply item
    * @param edmMongoContextFacade the resolver for EDM property to MongoDB path
@@ -65,13 +67,26 @@ public class AggregateItemParser implements ApplyItemParser {
     stages.add(groupStage);
     stages.add(projectStage);
 
+    List<UsedNavigationProperty> usedNavigationPropertyList =
+        new ArrayList<>(usedNavigationProperties);
+    DefaultApplyNestedStageResult nestedStageResult =
+        DefaultApplyNestedStageResult.builder()
+            .withStageObjects(stages)
+            .withUsedMongoDocumentProperties(usedProperties)
+            .withWrittenMongoDocumentProperties(addedProperties)
+            .withAddedMongoDocumentProperties(addedProperties)
+            .withDocumentShapeRedefined(true)
+            .withUsedNavigationProperties(usedNavigationPropertyList)
+            .build();
+
     return DefaultApplyOperatorResult.builder()
         .withStageObjects(stages)
         .withUsedMongoDocumentProperties(usedProperties)
         .withWrittenMongoDocumentProperties(addedProperties)
         .withAddedMongoDocumentProperties(addedProperties)
         .withDocumentShapeRedefined(true)
-        .withUsedNavigationProperties(new ArrayList<>(usedNavigationProperties))
+        .withUsedNavigationProperties(usedNavigationPropertyList)
+        .withNestedOperatorResults(Collections.singletonList(nestedStageResult))
         .build();
   }
 

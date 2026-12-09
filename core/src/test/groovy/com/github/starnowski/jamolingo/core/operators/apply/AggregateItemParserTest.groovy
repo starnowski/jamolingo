@@ -1,6 +1,8 @@
 package com.github.starnowski.jamolingo.core.operators.apply
 
 import com.github.starnowski.jamolingo.core.api.EdmPropertyMongoPathResolver
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType
+import java.util.stream.Collectors
 import org.apache.olingo.server.api.uri.queryoption.ApplyItem
 import spock.lang.Specification
 
@@ -70,5 +72,10 @@ class AggregateItemParserTest extends Specification {
         result.addedMongoDocumentProperties == ["countVal"]
         result.writtenMongoDocumentProperties == ["countVal"]
         result.removedMongoDocumentProperties == []
+
+        and: "result object should contains results nested object with the right order"
+        result.getOperatorType() == OlingoOperatorType.APPLY
+        result.getNestedOperatorResults().collect { it.getOperatorType() } == [OlingoOperatorType.APPLY_ITEM]
+        result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
     }
 }

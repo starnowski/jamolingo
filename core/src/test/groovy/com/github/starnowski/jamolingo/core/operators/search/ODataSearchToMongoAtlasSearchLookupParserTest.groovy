@@ -1,6 +1,7 @@
 package com.github.starnowski.jamolingo.core.operators.search
 
 import com.github.starnowski.jamolingo.core.AbstractSpecification
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType
 import com.mongodb.MongoClientSettings
 import org.apache.olingo.commons.api.edm.Edm
 import org.apache.olingo.server.api.OData
@@ -60,6 +61,8 @@ class ODataSearchToMongoAtlasSearchLookupParserTest extends AbstractSpecificatio
         result.getAddedMongoDocumentProperties().isEmpty()
         result.getRemovedMongoDocumentProperties().isEmpty()
         !result.isDocumentShapeRedefined()
+        result.getOperatorType() == OlingoOperatorType.SEARCH
+        result.getNestedOperatorResults().isEmpty()
         [((Document) result.getStageObjects().get(0)).toJson(settings, codec)] == [expectedBson.toJson(settings, codec)]
 
         where:
@@ -139,6 +142,8 @@ class ODataSearchToMongoAtlasSearchLookupParserTest extends AbstractSpecificatio
         result.getWrittenMongoDocumentProperties() == ["metaResult"]
         result.getRemovedMongoDocumentProperties().isEmpty()
         !result.isDocumentShapeRedefined()
+        result.getOperatorType() == OlingoOperatorType.SEARCH
+        result.getNestedOperatorResults().isEmpty()
     }
 
     def "should include score filter stages in lookup pipeline before project when defaultTextScore is configured"() {

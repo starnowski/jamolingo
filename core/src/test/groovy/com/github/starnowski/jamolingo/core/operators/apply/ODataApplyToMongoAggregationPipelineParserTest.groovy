@@ -3,13 +3,18 @@ package com.github.starnowski.jamolingo.core.operators.apply
 import com.github.starnowski.jamolingo.core.AbstractSpecification
 import com.github.starnowski.jamolingo.core.api.EdmPropertyMongoPathResolver
 import com.github.starnowski.jamolingo.core.context.DefaultEdmMongoContextFacade
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType
 import com.github.starnowski.jamolingo.core.operators.UsedNavigationProperty
+import com.github.starnowski.jamolingo.core.operators.search.ODataSearchToMongoAtlasSearchOptions
+import com.github.starnowski.jamolingo.core.operators.search.ODataSearchToMongoAtlasSearchParser
+import com.github.starnowski.jamolingo.core.operators.search.SearchDocumentForQueryStringFactory
 import com.mongodb.MongoClientSettings
 import org.apache.olingo.commons.api.edm.Edm
 import org.apache.olingo.server.api.OData
 import org.apache.olingo.server.api.uri.UriInfo
 import org.apache.olingo.server.api.uri.queryoption.ApplyItem
 import org.apache.olingo.server.api.uri.queryoption.ApplyOption
+import org.apache.olingo.server.api.uri.queryoption.search.SearchExpression
 import org.apache.olingo.server.core.uri.parser.Parser
 import org.bson.Document
 import org.bson.UuidRepresentation
@@ -17,8 +22,10 @@ import org.bson.codecs.DocumentCodec
 import org.bson.codecs.UuidCodecProvider
 import org.bson.codecs.configuration.CodecRegistries
 import org.bson.codecs.configuration.CodecRegistry
+import org.bson.conversions.Bson
 import org.bson.json.JsonWriterSettings
 import spock.lang.Unroll
+import java.util.stream.Collectors
 
 class ODataApplyToMongoAggregationPipelineParserTest extends AbstractSpecification {
 
@@ -93,6 +100,10 @@ class ODataApplyToMongoAggregationPipelineParserTest extends AbstractSpecificati
         
         def replaceRootDoc = result.stageObjects.get(3).get('$replaceRoot')
         replaceRootDoc.get('newRoot') == '$_combinedResult'
+
+        and: "result object should contains results nested object with the right order"
+        result.getOperatorType() == OlingoOperatorType.APPLY
+        result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
     }
 
     def "should return delegated stage when applyOption has search item"() {
@@ -121,6 +132,9 @@ class ODataApplyToMongoAggregationPipelineParserTest extends AbstractSpecificati
         result != null
         result.stageObjects.size() == 1
         result.stageObjects[0] == expectedStage
+
+        and: "result object should contains results nested object with the right order"
+        result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
     }
 
     def "should return delegated stage when applyOption has search item nested in groupby"() {
@@ -155,6 +169,9 @@ class ODataApplyToMongoAggregationPipelineParserTest extends AbstractSpecificati
         result != null
         result.stageObjects.size() == 3 // group, project, and the nested search stage
         result.stageObjects[2] == expectedStage
+
+        and: "result object should contains results nested object with the right order"
+        result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
     }
 
     def "should accumulate used properties and shape redefinition across multiple apply items"() {
@@ -206,6 +223,9 @@ class ODataApplyToMongoAggregationPipelineParserTest extends AbstractSpecificati
         result.usedMongoDocumentProperties == ["prop1", "prop2", "prop3"]
         result.addedMongoDocumentProperties == ["newProp"]
         result.documentShapeRedefined == true
+
+        and: "result object should contains results nested object with the right order"
+        result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
     }
 
     @Unroll
@@ -231,8 +251,116 @@ class ODataApplyToMongoAggregationPipelineParserTest extends AbstractSpecificati
         result.getStageObjects().collect { Document.parse(it.toBsonDocument(Document.class, registry).toJson(settings)).toJson(settings, codec) } ==
                 expectedStages.collect { Document.parse(it).toJson(settings, codec) }
 
+        and: "result object should contains results nested object with the right order"
+        result.getOperatorType() == OlingoOperatorType.APPLY
+        result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
+
         where:
         [edmFile, entitySet, applyQuery, expectedStages, expectedFields] << applyTestCases()
+    }
+
+    def "should return expected nestedOperatorResults and operator types for chained apply items"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_tree.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("treeType1s", "\$apply=filter(index gt 1)/orderby(index desc)/skip(2)/top(5)/compute(index add 1 as nextIndex)/expand(children)", null, null)
+        def parser = new ODataApplyToMongoAggregationPipelineParser()
+
+        when:
+        def result = parser.parse(uriInfo.getApplyOption(), DefaultEdmMongoContextFacade.builder().build())
+
+        then:
+        result.getOperatorType() == OlingoOperatorType.APPLY
+        result.getNestedOperatorResults().collect { it.getOperatorType() } == [
+                OlingoOperatorType.FILTER,
+                OlingoOperatorType.ORDERBY,
+                OlingoOperatorType.SKIP,
+                OlingoOperatorType.TOP,
+                OlingoOperatorType.APPLY_ITEM,
+                OlingoOperatorType.EXPAND
+        ]
+        result.getNestedOperatorResults()[4] instanceof ApplyNestedStageResult
+
+        and: "result object should contains results nested object with the right order"
+        result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
+    }
+
+    @Unroll
+    def "should return expected nestedOperatorResults types for apply query #applyQuery"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_tree.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("treeType1s", "\$apply=" + applyQuery, null, null)
+        def parser = new ODataApplyToMongoAggregationPipelineParser()
+
+        when:
+        def result = parser.parse(uriInfo.getApplyOption(), DefaultEdmMongoContextFacade.builder().build())
+
+        then:
+        result.getOperatorType() == OlingoOperatorType.APPLY
+        result.getNestedOperatorResults().collect { it.getOperatorType() } == expectedTypes
+
+        and: "result object should contains results nested object with the right order"
+        result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
+
+        where:
+        applyQuery                                                                          || expectedTypes
+        "identity"                                                                          || []
+        "aggregate(index with sum as total)"                                                || [OlingoOperatorType.APPLY_ITEM]
+        "topcount(3,index)"                                                                 || [OlingoOperatorType.APPLY_ITEM]
+        "groupby((categoryId),aggregate(index with sum as total))"                          || [OlingoOperatorType.APPLY_ITEM]
+        "groupby((categoryId),aggregate(index with sum as total)/filter(index gt 0))"       || [OlingoOperatorType.APPLY_ITEM, OlingoOperatorType.APPLY]
+        "concat(filter(index gt 1),filter(index lt 10))"                                    || [OlingoOperatorType.APPLY_ITEM, OlingoOperatorType.APPLY_ITEM, OlingoOperatorType.APPLY_ITEM, OlingoOperatorType.APPLY_ITEM]
+    }
+
+    def "should preserve branch ApplyOperatorResults inside concat facet nested stage result"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_tree.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("treeType1s", "\$apply=concat(filter(index gt 1),orderby(index desc))", null, null)
+        def parser = new ODataApplyToMongoAggregationPipelineParser()
+
+        when:
+        def result = parser.parse(uriInfo.getApplyOption(), DefaultEdmMongoContextFacade.builder().build())
+
+        then:
+        result.getOperatorType() == OlingoOperatorType.APPLY
+        result.getNestedOperatorResults().size() == 4
+        result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
+
+        def facetResult = result.getNestedOperatorResults()[0]
+        facetResult.getOperatorType() == OlingoOperatorType.APPLY_ITEM
+        facetResult.getNestedOperatorResults().size() == 2
+        facetResult.getNestedOperatorResults().collect { it.getOperatorType() } == [OlingoOperatorType.APPLY, OlingoOperatorType.APPLY]
+        facetResult.getNestedOperatorResults()[0].getNestedOperatorResults().collect { it.getOperatorType() } == [OlingoOperatorType.FILTER]
+        facetResult.getNestedOperatorResults()[1].getNestedOperatorResults().collect { it.getOperatorType() } == [OlingoOperatorType.ORDERBY]
+    }
+
+    def "should return SEARCH nested operator result when search item uses ODataApplyToMongoAtlasSearchPipelineParser"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm6_filter_main.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("examples2", "\$apply=search(database)", null, null)
+        def atlasSearchParser = new ODataSearchToMongoAtlasSearchParser(new SearchDocumentForQueryStringFactory() {
+            @Override
+            Bson build(SearchExpression searchExpression, SearchDocumentForQueryStringFactory.QueryStringParsingResult queryStringParsingResult, ODataSearchToMongoAtlasSearchOptions options) {
+                return new Document("index", "default")
+                        .append("queryString", new Document("query", queryStringParsingResult.getQuery()).append("path", ["name"]))
+            }
+        })
+        def parser = new ODataApplyToMongoAggregationPipelineParser(
+                new ODataApplyToMongoAtlasSearchPipelineParser(atlasSearchParser)
+        )
+
+        when:
+        def result = parser.parse(uriInfo.getApplyOption(), DefaultEdmMongoContextFacade.builder().build())
+
+        then:
+        result.getOperatorType() == OlingoOperatorType.APPLY
+        result.getNestedOperatorResults().collect { it.getOperatorType() } == [OlingoOperatorType.SEARCH]
+
+        and: "result object should contains results nested object with the right order"
+        result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
     }
 
     @Unroll

@@ -1,6 +1,7 @@
 package com.github.starnowski.jamolingo.core.operators.count
 
 import com.github.starnowski.jamolingo.core.AbstractSpecification
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType
 import org.apache.olingo.commons.api.edm.Edm
 import org.apache.olingo.server.api.OData
 import org.apache.olingo.server.api.uri.UriInfo
@@ -26,6 +27,8 @@ class OdataCountToMongoCountParserTest extends AbstractSpecification {
         result.getStageObjects().get(0) == new Document("\$count", "count")
         result.isDocumentShapeRedefined()
         result.getAddedMongoDocumentProperties() == ["count"]
+        result.getOperatorType() == OlingoOperatorType.COUNT
+        result.getNestedOperatorResults().isEmpty()
     }
 
     def "should return expected count stage with custom field name when \$count=true"() {
@@ -74,5 +77,7 @@ class OdataCountToMongoCountParserTest extends AbstractSpecification {
         then:
         !result.isCountOptionPresent()
         result.getStageObjects().isEmpty()
+        result.getOperatorType() == OlingoOperatorType.COUNT
+        result.getNestedOperatorResults().isEmpty()
     }
 }
