@@ -4,7 +4,9 @@ import com.github.starnowski.jamolingo.core.operators.OlingoOperatorResult;
 import com.github.starnowski.jamolingo.core.operators.UsedNavigationProperty;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import org.bson.conversions.Bson;
 
@@ -19,6 +21,7 @@ public class DefaultApplyOperatorResult implements ApplyOperatorResult {
   private final boolean documentShapeRedefined;
   private final List<UsedNavigationProperty> usedNavigationProperties;
   private final List<OlingoOperatorResult> nestedOperatorResults;
+  private final Map<String, List<OlingoOperatorResult>> facetOperatorResults;
 
   /**
    * Constructs a new DefaultApplyOperatorResult.
@@ -108,6 +111,45 @@ public class DefaultApplyOperatorResult implements ApplyOperatorResult {
       boolean documentShapeRedefined,
       List<UsedNavigationProperty> usedNavigationProperties,
       List<OlingoOperatorResult> nestedOperatorResults) {
+    this(
+        stageObjects,
+        usedMongoDocumentProperties,
+        writtenMongoDocumentProperties,
+        addedMongoDocumentProperties,
+        removedMongoDocumentProperties,
+        documentShapeRedefined,
+        usedNavigationProperties,
+        nestedOperatorResults,
+        Collections.emptyMap());
+  }
+
+  /**
+   * Constructs a new DefaultApplyOperatorResult including used navigation properties, nested
+   * operator results, and facet operator results.
+   *
+   * @param stageObjects the list of MongoDB aggregation pipeline stages
+   * @param usedMongoDocumentProperties the list of MongoDB document properties read by the operator
+   * @param writtenMongoDocumentProperties the list of MongoDB document properties written by the
+   *     operator
+   * @param addedMongoDocumentProperties the list of MongoDB document properties added by the
+   *     operator
+   * @param removedMongoDocumentProperties the list of MongoDB document properties removed by the
+   *     operator
+   * @param documentShapeRedefined true if the document shape is redefined, false otherwise
+   * @param usedNavigationProperties the list of navigation properties referenced by the operator
+   * @param nestedOperatorResults the list of nested operator results contributing to this operator
+   * @param facetOperatorResults the map of facet branch names to ordered operator results
+   */
+  public DefaultApplyOperatorResult(
+      List<Bson> stageObjects,
+      List<String> usedMongoDocumentProperties,
+      List<String> writtenMongoDocumentProperties,
+      List<String> addedMongoDocumentProperties,
+      List<String> removedMongoDocumentProperties,
+      boolean documentShapeRedefined,
+      List<UsedNavigationProperty> usedNavigationProperties,
+      List<OlingoOperatorResult> nestedOperatorResults,
+      Map<String, List<OlingoOperatorResult>> facetOperatorResults) {
     this.stageObjects =
         stageObjects != null ? Collections.unmodifiableList(stageObjects) : Collections.emptyList();
     this.usedMongoDocumentProperties =
@@ -135,6 +177,24 @@ public class DefaultApplyOperatorResult implements ApplyOperatorResult {
         nestedOperatorResults != null
             ? Collections.unmodifiableList(new ArrayList<>(nestedOperatorResults))
             : Collections.emptyList();
+    this.facetOperatorResults = copyFacetOperatorResults(facetOperatorResults);
+  }
+
+  private static Map<String, List<OlingoOperatorResult>> copyFacetOperatorResults(
+      Map<String, List<OlingoOperatorResult>> facetOperatorResults) {
+    if (facetOperatorResults == null || facetOperatorResults.isEmpty()) {
+      return Collections.emptyMap();
+    }
+    Map<String, List<OlingoOperatorResult>> copy = new LinkedHashMap<>();
+    for (Map.Entry<String, List<OlingoOperatorResult>> entry : facetOperatorResults.entrySet()) {
+      List<OlingoOperatorResult> value = entry.getValue();
+      copy.put(
+          entry.getKey(),
+          value != null
+              ? Collections.unmodifiableList(new ArrayList<>(value))
+              : Collections.emptyList());
+    }
+    return Collections.unmodifiableMap(copy);
   }
 
   @Override
@@ -178,6 +238,11 @@ public class DefaultApplyOperatorResult implements ApplyOperatorResult {
   }
 
   @Override
+  public Map<String, List<OlingoOperatorResult>> getFacetOperatorResults() {
+    return facetOperatorResults;
+  }
+
+  @Override
   public boolean equals(Object o) {
     if (this == o) return true;
     if (o == null || getClass() != o.getClass()) return false;
@@ -189,7 +254,8 @@ public class DefaultApplyOperatorResult implements ApplyOperatorResult {
         && Objects.equals(addedMongoDocumentProperties, that.addedMongoDocumentProperties)
         && Objects.equals(removedMongoDocumentProperties, that.removedMongoDocumentProperties)
         && Objects.equals(usedNavigationProperties, that.usedNavigationProperties)
-        && Objects.equals(nestedOperatorResults, that.nestedOperatorResults);
+        && Objects.equals(nestedOperatorResults, that.nestedOperatorResults)
+        && Objects.equals(facetOperatorResults, that.facetOperatorResults);
   }
 
   @Override
@@ -202,7 +268,8 @@ public class DefaultApplyOperatorResult implements ApplyOperatorResult {
         removedMongoDocumentProperties,
         documentShapeRedefined,
         usedNavigationProperties,
-        nestedOperatorResults);
+        nestedOperatorResults,
+        facetOperatorResults);
   }
 
   @Override
@@ -224,6 +291,8 @@ public class DefaultApplyOperatorResult implements ApplyOperatorResult {
         + usedNavigationProperties
         + ", nestedOperatorResults="
         + nestedOperatorResults
+        + ", facetOperatorResults="
+        + facetOperatorResults
         + '}';
   }
 
@@ -246,6 +315,7 @@ public class DefaultApplyOperatorResult implements ApplyOperatorResult {
     private boolean documentShapeRedefined = false;
     private List<UsedNavigationProperty> usedNavigationProperties = Collections.emptyList();
     private List<OlingoOperatorResult> nestedOperatorResults = Collections.emptyList();
+    private Map<String, List<OlingoOperatorResult>> facetOperatorResults = Collections.emptyMap();
 
     /** Creates a new Builder instance. */
     public Builder() {}
@@ -268,6 +338,7 @@ public class DefaultApplyOperatorResult implements ApplyOperatorResult {
       this.documentShapeRedefined = defaultApplyOperatorResult.documentShapeRedefined;
       this.usedNavigationProperties = defaultApplyOperatorResult.usedNavigationProperties;
       this.nestedOperatorResults = defaultApplyOperatorResult.nestedOperatorResults;
+      this.facetOperatorResults = defaultApplyOperatorResult.facetOperatorResults;
       return this;
     }
 
@@ -361,6 +432,18 @@ public class DefaultApplyOperatorResult implements ApplyOperatorResult {
     }
 
     /**
+     * Sets the map of facet branch names to ordered operator results.
+     *
+     * @param facetOperatorResults the map of facet operator results
+     * @return this builder
+     */
+    public Builder withFacetOperatorResults(
+        Map<String, List<OlingoOperatorResult>> facetOperatorResults) {
+      this.facetOperatorResults = facetOperatorResults;
+      return this;
+    }
+
+    /**
      * Builds a new DefaultApplyOperatorResult instance.
      *
      * @return the created DefaultApplyOperatorResult
@@ -374,7 +457,8 @@ public class DefaultApplyOperatorResult implements ApplyOperatorResult {
           removedMongoDocumentProperties,
           documentShapeRedefined,
           usedNavigationProperties,
-          nestedOperatorResults);
+          nestedOperatorResults,
+          facetOperatorResults);
     }
   }
 }
