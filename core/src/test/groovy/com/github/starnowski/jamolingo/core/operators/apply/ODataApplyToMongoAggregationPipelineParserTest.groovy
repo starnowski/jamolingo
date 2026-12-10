@@ -103,7 +103,25 @@ class ODataApplyToMongoAggregationPipelineParserTest extends AbstractSpecificati
 
         and: "result object should contains results nested object with the right order"
         result.getOperatorType() == OlingoOperatorType.APPLY
+        result.getFacetOperatorResults().isEmpty()
         result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
+
+        and: "facet nested stage result should expose ordered facetOperatorResults matching \$facet document"
+        def facetResult = result.getNestedOperatorResults()[0]
+        new ArrayList<>(facetResult.getFacetOperatorResults().keySet()) == ['concat_0', 'concat_1']
+        new ArrayList<>(facetDoc.keySet()) == new ArrayList<>(facetResult.getFacetOperatorResults().keySet())
+        facetResult.getFacetOperatorResults().get('concat_0').size() == 1
+        facetResult.getFacetOperatorResults().get('concat_1').size() == 1
+        facetResult.getFacetOperatorResults().get('concat_0')[0] instanceof ApplyOperatorResult
+        facetResult.getFacetOperatorResults().get('concat_1')[0] instanceof ApplyOperatorResult
+        facetResult.getFacetOperatorResults().get('concat_0')[0] == facetResult.getNestedOperatorResults()[0]
+        facetResult.getFacetOperatorResults().get('concat_1')[0] == facetResult.getNestedOperatorResults()[1]
+        facetDoc.keySet().every { facetName ->
+            facetDoc.get(facetName) == facetResult.getFacetOperatorResults().get(facetName).stream()
+                    .flatMap(r -> r.getStageObjects().stream())
+                    .collect(Collectors.toList())
+        }
+        result.getNestedOperatorResults()[1..3].every { it.getFacetOperatorResults().isEmpty() }
     }
 
     def "should return delegated stage when applyOption has search item"() {
@@ -253,7 +271,25 @@ class ODataApplyToMongoAggregationPipelineParserTest extends AbstractSpecificati
 
         and: "result object should contains results nested object with the right order"
         result.getOperatorType() == OlingoOperatorType.APPLY
+        result.getFacetOperatorResults().isEmpty()
         result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
+
+        and: "facetOperatorResults should be populated only on \$facet nested stages and satisfy the flattening invariant"
+        result.getNestedOperatorResults().every { nested ->
+            if (nested.getStageObjects().size() == 1
+                    && nested.getStageObjects()[0] instanceof Document
+                    && ((Document) nested.getStageObjects()[0]).containsKey('$facet')) {
+                Document facetDoc = (Document) ((Document) nested.getStageObjects()[0]).get('$facet')
+                new ArrayList<>(facetDoc.keySet()) == new ArrayList<>(nested.getFacetOperatorResults().keySet()) &&
+                        facetDoc.keySet().every { facetName ->
+                            facetDoc.get(facetName) == nested.getFacetOperatorResults().get(facetName).stream()
+                                    .flatMap(r -> r.getStageObjects().stream())
+                                    .collect(Collectors.toList())
+                        }
+            } else {
+                nested.getFacetOperatorResults().isEmpty()
+            }
+        }
 
         where:
         [edmFile, entitySet, applyQuery, expectedStages, expectedFields] << applyTestCases()
@@ -282,6 +318,8 @@ class ODataApplyToMongoAggregationPipelineParserTest extends AbstractSpecificati
         result.getNestedOperatorResults()[4] instanceof ApplyNestedStageResult
 
         and: "result object should contains results nested object with the right order"
+        result.getFacetOperatorResults().isEmpty()
+        result.getNestedOperatorResults().every { it.getFacetOperatorResults().isEmpty() }
         result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
     }
 
@@ -325,6 +363,7 @@ class ODataApplyToMongoAggregationPipelineParserTest extends AbstractSpecificati
 
         then:
         result.getOperatorType() == OlingoOperatorType.APPLY
+        result.getFacetOperatorResults().isEmpty()
         result.getNestedOperatorResults().size() == 4
         result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
 
@@ -334,6 +373,166 @@ class ODataApplyToMongoAggregationPipelineParserTest extends AbstractSpecificati
         facetResult.getNestedOperatorResults().collect { it.getOperatorType() } == [OlingoOperatorType.APPLY, OlingoOperatorType.APPLY]
         facetResult.getNestedOperatorResults()[0].getNestedOperatorResults().collect { it.getOperatorType() } == [OlingoOperatorType.FILTER]
         facetResult.getNestedOperatorResults()[1].getNestedOperatorResults().collect { it.getOperatorType() } == [OlingoOperatorType.ORDERBY]
+
+        def facetDoc = (Document) ((Document) facetResult.getStageObjects()[0]).get('$facet')
+        new ArrayList<>(facetResult.getFacetOperatorResults().keySet()) == ["concat_0", "concat_1"]
+        new ArrayList<>(facetDoc.keySet()) == new ArrayList<>(facetResult.getFacetOperatorResults().keySet())
+        facetResult.getFacetOperatorResults().get("concat_0") == [facetResult.getNestedOperatorResults()[0]]
+        facetResult.getFacetOperatorResults().get("concat_1") == [facetResult.getNestedOperatorResults()[1]]
+        facetResult.getFacetOperatorResults().get("concat_0")[0] instanceof ApplyOperatorResult
+        facetResult.getFacetOperatorResults().get("concat_1")[0] instanceof ApplyOperatorResult
+        facetDoc.keySet().every { facetName ->
+            facetDoc.get(facetName) == facetResult.getFacetOperatorResults().get(facetName).stream()
+                    .flatMap(r -> r.getStageObjects().stream())
+                    .collect(Collectors.toList())
+        }
+        result.getNestedOperatorResults()[1..3].every { it.getFacetOperatorResults().isEmpty() }
+    }
+
+    def "should populate facetOperatorResults for concat with identity branches"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_tree.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("treeType1s", "\$apply=concat(identity,identity)", null, null)
+        def parser = new ODataApplyToMongoAggregationPipelineParser()
+
+        when:
+        def result = parser.parse(uriInfo.getApplyOption(), DefaultEdmMongoContextFacade.builder().build())
+
+        then:
+        result.getOperatorType() == OlingoOperatorType.APPLY
+        result.getFacetOperatorResults().isEmpty()
+        result.getNestedOperatorResults().size() == 4
+
+        def facetResult = result.getNestedOperatorResults()[0]
+        def facetDoc = (Document) ((Document) facetResult.getStageObjects()[0]).get('$facet')
+        new ArrayList<>(facetResult.getFacetOperatorResults().keySet()) == ["concat_0", "concat_1"]
+        new ArrayList<>(facetDoc.keySet()) == new ArrayList<>(facetResult.getFacetOperatorResults().keySet())
+        facetResult.getFacetOperatorResults().get("concat_0").size() == 1
+        facetResult.getFacetOperatorResults().get("concat_1").size() == 1
+        facetResult.getFacetOperatorResults().get("concat_0")[0] instanceof ApplyOperatorResult
+        facetResult.getFacetOperatorResults().get("concat_1")[0] instanceof ApplyOperatorResult
+        facetResult.getFacetOperatorResults().get("concat_0")[0].getStageObjects().isEmpty()
+        facetResult.getFacetOperatorResults().get("concat_1")[0].getStageObjects().isEmpty()
+        facetDoc.keySet().every { facetName ->
+            facetDoc.get(facetName) == facetResult.getFacetOperatorResults().get(facetName).stream()
+                    .flatMap(r -> r.getStageObjects().stream())
+                    .collect(Collectors.toList())
+        }
+        result.getNestedOperatorResults()[1..3].every { it.getFacetOperatorResults().isEmpty() }
+    }
+
+    def "should populate facetOperatorResults for concat with multi-step branches"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_tree.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("treeType1s", "\$apply=concat(groupby((categoryId),aggregate(index with sum as total))/filter(index gt 0),filter(index lt 10)/orderby(index desc))", null, null)
+        def parser = new ODataApplyToMongoAggregationPipelineParser()
+
+        when:
+        def result = parser.parse(uriInfo.getApplyOption(), DefaultEdmMongoContextFacade.builder().build())
+
+        then:
+        result.getOperatorType() == OlingoOperatorType.APPLY
+        result.getFacetOperatorResults().isEmpty()
+        result.getNestedOperatorResults().size() == 4
+
+        def facetResult = result.getNestedOperatorResults()[0]
+        def facetDoc = (Document) ((Document) facetResult.getStageObjects()[0]).get('$facet')
+        new ArrayList<>(facetResult.getFacetOperatorResults().keySet()) == ["concat_0", "concat_1"]
+        new ArrayList<>(facetDoc.keySet()) == new ArrayList<>(facetResult.getFacetOperatorResults().keySet())
+
+        def branch0 = facetResult.getFacetOperatorResults().get("concat_0")[0]
+        def branch1 = facetResult.getFacetOperatorResults().get("concat_1")[0]
+        branch0 instanceof ApplyOperatorResult
+        branch1 instanceof ApplyOperatorResult
+        branch0.getNestedOperatorResults().collect { it.getOperatorType() } == [OlingoOperatorType.APPLY_ITEM, OlingoOperatorType.FILTER]
+        branch1.getNestedOperatorResults().collect { it.getOperatorType() } == [OlingoOperatorType.FILTER, OlingoOperatorType.ORDERBY]
+        facetDoc.keySet().every { facetName ->
+            facetDoc.get(facetName) == facetResult.getFacetOperatorResults().get(facetName).stream()
+                    .flatMap(r -> r.getStageObjects().stream())
+                    .collect(Collectors.toList())
+        }
+        result.getNestedOperatorResults()[1..3].every { it.getFacetOperatorResults().isEmpty() }
+    }
+
+    def "should populate facetOperatorResults for concat with navigation properties"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_tree.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("treeType1s", "\$apply=concat(filter(category/name eq 'A'),filter(parent/index gt 1))", null, null)
+        def parser = new ODataApplyToMongoAggregationPipelineParser()
+
+        when:
+        def result = parser.parse(uriInfo.getApplyOption(), DefaultEdmMongoContextFacade.builder().build())
+
+        then:
+        result.getOperatorType() == OlingoOperatorType.APPLY
+        result.getFacetOperatorResults().isEmpty()
+        result.getNestedOperatorResults().size() == 4
+
+        def facetResult = result.getNestedOperatorResults()[0]
+        def facetDoc = (Document) ((Document) facetResult.getStageObjects()[0]).get('$facet')
+        new ArrayList<>(facetResult.getFacetOperatorResults().keySet()) == ["concat_0", "concat_1"]
+        new ArrayList<>(facetDoc.keySet()) == new ArrayList<>(facetResult.getFacetOperatorResults().keySet())
+
+        def branch0 = facetResult.getFacetOperatorResults().get("concat_0")[0]
+        def branch1 = facetResult.getFacetOperatorResults().get("concat_1")[0]
+        branch0 instanceof ApplyOperatorResult
+        branch1 instanceof ApplyOperatorResult
+        branch0.getUsedNavigationProperties().collect { it.getEdmPath() } == ["category"]
+        branch1.getUsedNavigationProperties().collect { it.getEdmPath() } == ["parent"]
+        facetDoc.keySet().every { facetName ->
+            facetDoc.get(facetName) == facetResult.getFacetOperatorResults().get(facetName).stream()
+                    .flatMap(r -> r.getStageObjects().stream())
+                    .collect(Collectors.toList())
+        }
+        result.getNestedOperatorResults()[1..3].every { it.getFacetOperatorResults().isEmpty() }
+    }
+
+    def "should keep facetOperatorResults independent across chained concat items"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_tree.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("treeType1s", "\$apply=concat(filter(index gt 1),filter(index lt 10))/concat(orderby(index asc),orderby(index desc))", null, null)
+        def parser = new ODataApplyToMongoAggregationPipelineParser()
+
+        when:
+        def result = parser.parse(uriInfo.getApplyOption(), DefaultEdmMongoContextFacade.builder().build())
+
+        then:
+        result.getOperatorType() == OlingoOperatorType.APPLY
+        result.getFacetOperatorResults().isEmpty()
+        result.getNestedOperatorResults().size() == 8
+        result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
+
+        def firstFacetResult = result.getNestedOperatorResults()[0]
+        def firstFacetDoc = (Document) ((Document) firstFacetResult.getStageObjects()[0]).get('$facet')
+        new ArrayList<>(firstFacetResult.getFacetOperatorResults().keySet()) == ["concat_0", "concat_1"]
+        new ArrayList<>(firstFacetDoc.keySet()) == new ArrayList<>(firstFacetResult.getFacetOperatorResults().keySet())
+        firstFacetResult.getFacetOperatorResults().get("concat_0")[0].getNestedOperatorResults().collect { it.getOperatorType() } == [OlingoOperatorType.FILTER]
+        firstFacetResult.getFacetOperatorResults().get("concat_1")[0].getNestedOperatorResults().collect { it.getOperatorType() } == [OlingoOperatorType.FILTER]
+        firstFacetDoc.keySet().every { facetName ->
+            firstFacetDoc.get(facetName) == firstFacetResult.getFacetOperatorResults().get(facetName).stream()
+                    .flatMap(r -> r.getStageObjects().stream())
+                    .collect(Collectors.toList())
+        }
+
+        def secondFacetResult = result.getNestedOperatorResults()[4]
+        def secondFacetDoc = (Document) ((Document) secondFacetResult.getStageObjects()[0]).get('$facet')
+        new ArrayList<>(secondFacetResult.getFacetOperatorResults().keySet()) == ["concat_0", "concat_1"]
+        new ArrayList<>(secondFacetDoc.keySet()) == new ArrayList<>(secondFacetResult.getFacetOperatorResults().keySet())
+        secondFacetResult.getFacetOperatorResults().get("concat_0")[0].getNestedOperatorResults().collect { it.getOperatorType() } == [OlingoOperatorType.ORDERBY]
+        secondFacetResult.getFacetOperatorResults().get("concat_1")[0].getNestedOperatorResults().collect { it.getOperatorType() } == [OlingoOperatorType.ORDERBY]
+        secondFacetDoc.keySet().every { facetName ->
+            secondFacetDoc.get(facetName) == secondFacetResult.getFacetOperatorResults().get(facetName).stream()
+                    .flatMap(r -> r.getStageObjects().stream())
+                    .collect(Collectors.toList())
+        }
+
+        firstFacetResult.getFacetOperatorResults() != secondFacetResult.getFacetOperatorResults()
+        result.getNestedOperatorResults()[1..3].every { it.getFacetOperatorResults().isEmpty() }
+        result.getNestedOperatorResults()[5..7].every { it.getFacetOperatorResults().isEmpty() }
     }
 
     def "should return SEARCH nested operator result when search item uses ODataApplyToMongoAtlasSearchPipelineParser"() {
@@ -734,6 +933,22 @@ class ODataApplyToMongoAggregationPipelineParserTest extends AbstractSpecificati
                 expectedStages.collect { Document.parse(it).toJson(settings, codec) }
         new HashSet<>(result.getUsedMongoDocumentProperties()) == new HashSet<>(expectedFields as List)
         result.getUsedNavigationProperties() == expectedNavProps
+        result.getFacetOperatorResults().isEmpty()
+        result.getNestedOperatorResults().every { nested ->
+            if (nested.getStageObjects().size() == 1
+                    && nested.getStageObjects()[0] instanceof Document
+                    && ((Document) nested.getStageObjects()[0]).containsKey('$facet')) {
+                Document facetDoc = (Document) ((Document) nested.getStageObjects()[0]).get('$facet')
+                new ArrayList<>(facetDoc.keySet()) == new ArrayList<>(nested.getFacetOperatorResults().keySet()) &&
+                        facetDoc.keySet().every { facetName ->
+                            facetDoc.get(facetName) == nested.getFacetOperatorResults().get(facetName).stream()
+                                    .flatMap(r -> r.getStageObjects().stream())
+                                    .collect(Collectors.toList())
+                        }
+            } else {
+                nested.getFacetOperatorResults().isEmpty()
+            }
+        }
 
         where:
         [entitySet, applyQuery, expectedStages, expectedFields, expectedNavProps] << applyNavigationTestCases()

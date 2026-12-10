@@ -63,6 +63,7 @@ class ODataSearchToMongoAtlasSearchLookupParserTest extends AbstractSpecificatio
         !result.isDocumentShapeRedefined()
         result.getOperatorType() == OlingoOperatorType.SEARCH
         result.getNestedOperatorResults().isEmpty()
+        result.getFacetOperatorResults().isEmpty()
         [((Document) result.getStageObjects().get(0)).toJson(settings, codec)] == [expectedBson.toJson(settings, codec)]
 
         where:
@@ -144,6 +145,7 @@ class ODataSearchToMongoAtlasSearchLookupParserTest extends AbstractSpecificatio
         !result.isDocumentShapeRedefined()
         result.getOperatorType() == OlingoOperatorType.SEARCH
         result.getNestedOperatorResults().isEmpty()
+        result.getFacetOperatorResults().isEmpty()
     }
 
     def "should include score filter stages in lookup pipeline before project when defaultTextScore is configured"() {

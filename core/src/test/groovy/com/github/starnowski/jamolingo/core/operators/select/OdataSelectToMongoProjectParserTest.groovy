@@ -42,6 +42,7 @@ class OdataSelectToMongoProjectParserTest extends AbstractSpecification {
             result.getStageObject() == expectedBson
             result.getOperatorType() == OlingoOperatorType.SELECT
             result.getNestedOperatorResults().isEmpty()
+            result.getFacetOperatorResults().isEmpty()
 
         where:
             [bsonFile, edmConfigFile, selectFields] << oneToOneEdmPathsMappings()

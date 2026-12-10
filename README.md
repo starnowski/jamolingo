@@ -93,6 +93,7 @@ The `core` module contains the primary logic for translating OData concepts and 
 *   Translates `$select` to MongoDB `$project` stages.
 *   Translates `$orderby`, `$top`, `$skip`, and `$count` to corresponding MongoDB stages (`$sort`, `$limit`, `$skip`, `$count`).
 *   Handles OData-to-MongoDB mapping configuration and supports customizing mappings via overrides.
+*   See [OData System Query Options Processing Order](core/README.md#odata-system-query-options-processing-order) for the canonical OData v4 evaluation order (`$apply`, `$compute`, `$search`, `$filter`, `$count`, `$orderby`, `$skip`, `$top`, `$expand`, `$select`, `$format`) when combining stages into a MongoDB aggregation pipeline.
 
 ### [Common JSON](common/json/README.md)
 The `jamolingo-json` module provides utility classes for applying JSON-based modifications to Java objects. It acts as a bridge between JSON patch specifications (Merge Patch, JSON Patch) and Java POJOs.

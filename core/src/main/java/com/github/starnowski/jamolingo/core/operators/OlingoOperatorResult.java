@@ -2,6 +2,7 @@ package com.github.starnowski.jamolingo.core.operators;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import org.bson.conversions.Bson;
 
 /**
@@ -70,6 +71,16 @@ public interface OlingoOperatorResult {
    */
   default List<OlingoOperatorResult> getNestedOperatorResults() {
     return Collections.emptyList();
+  }
+
+  /**
+   * Facet operator results keyed by MongoDB $facet branch name, where each value is the ordered
+   * list of operator results representing that facet's pipeline stages.
+   *
+   * @return map of facet name to list of operator results, empty map by default
+   */
+  default Map<String, List<OlingoOperatorResult>> getFacetOperatorResults() {
+    return Collections.emptyMap();
   }
 
   /**

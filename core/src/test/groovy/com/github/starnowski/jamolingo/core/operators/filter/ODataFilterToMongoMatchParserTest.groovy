@@ -59,6 +59,7 @@ class ODataFilterToMongoMatchParserTest extends AbstractSpecification {
             [((Document)result.getStageObjects().get(0)).toJson(settings, codec)] == [((Document)expectedBson).toJson(settings, codec)]
             result.getOperatorType() == OlingoOperatorType.FILTER
             result.getNestedOperatorResults().isEmpty()
+            result.getFacetOperatorResults().isEmpty()
 
         where:
             [filter, bson] << oneToOneEdmPathsMappings()
