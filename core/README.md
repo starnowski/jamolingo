@@ -373,6 +373,25 @@ List<Bson> stages = result.getStageObjects();
 // e.g. collection.aggregate(stages);
 ```
 
+### OData System Query Options Processing Order
+
+According to the [OData Version 4.01 Part 1: Protocol](https://docs.oasis-open.org/odata/odata/v4.01/os/part1-protocol/odata-v4.01-os-part1-protocol.html) (Section 11.2.6, *Querying Collections*) and the [OData Extension for Data Aggregation Version 4.0](https://docs.oasis-open.org/odata/odata-data-aggregation-ext/v4.0/odata-data-aggregation-ext-v4.0.html) (*Evaluating `$apply`*), the result of a request must be as if system query options are evaluated in the following logical order:
+
+1. **`$apply`** — Evaluated first (per the OData Extension for Data Aggregation); subsequent system query options operate on the resulting collection.
+2. **`$compute`** — Adds computed dynamic properties *(in Apache Olingo 5.0 / `jamolingo`, supported as `compute(...)` inside `$apply`)*.
+3. **`$search`** — Free-text search filtering. *(MongoDB Atlas Search note: `$search` must be the first stage in an aggregation pipeline; when search runs after earlier stages, use `ODataSearchToMongoAtlasSearchLookupParser`.)*
+4. **`$filter`** — Filters the collection (`$match`).
+5. **`$count`** — Computes the total count of matching items after `$apply`, `$search`, and `$filter`, and **before** `$orderby`, `$skip`, and `$top` *(in MongoDB, typically run in a separate aggregation or `$facet` branch so pagination does not affect the total count)*.
+6. **`$orderby`** — Orders the matching items (`$sort`).
+7. **`$skip`** — Skips the first `N` items (`$skip`).
+8. **`$top`** — Limits the result to at most `N` items (`$limit`).
+9. *(Server-driven paging, if applied by the service.)*
+10. **`$expand`** — Expands related entities (`$lookup` / `$graphLookup`). Nested query options inside `$expand` follow the same logical evaluation order (`$apply`, `$search`, `$filter`, `$orderby`, `$skip`, `$top`, nested `$expand`, `$select`).
+11. **`$select`** — Projects the requested subset of properties (`$project`).
+12. **`$format`** — Selects the response media type (handled at the OData service/serialization layer).
+
+When `$filter`, `$orderby`, or `$apply` reference navigation properties, prepend the `$lookup` stages built with `UsedNavigationPropertyLookupStagesBuilder` before those operator stages, and append `UsedNavigationPropertyUnsetStagesBuilder` stages afterward for temporary lookups not requested via `$expand`.
+
 ### Navigation Properties, Lookup Stages Builder, and Unset Stages Builder
 
 Operators that can reference OData navigation properties (`$filter`, `$orderby`, `$select`, `$expand`, and `$apply`) expose metadata about all traversed navigation property hops via `OlingoOperatorResult.getUsedNavigationProperties()`, which returns a list of `UsedNavigationProperty` instances.
@@ -503,4 +522,6 @@ EntityPropertiesMongoPathContext context = contextBuilder.build(entityMapping);
 
 ### Links
 
-[OData 4.0.1 specification](https://docs.oasis-open.org/odata/odata/v4.01/os/part2-url-conventions/odata-v4.01-os-part2-url-conventions.html)
+- [OData Version 4.01 Part 1: Protocol](https://docs.oasis-open.org/odata/odata/v4.01/os/part1-protocol/odata-v4.01-os-part1-protocol.html)
+- [OData Version 4.01 Part 2: URL Conventions](https://docs.oasis-open.org/odata/odata/v4.01/os/part2-url-conventions/odata-v4.01-os-part2-url-conventions.html)
+- [OData Extension for Data Aggregation Version 4.0](https://docs.oasis-open.org/odata/odata-data-aggregation-ext/v4.0/odata-data-aggregation-ext-v4.0.html)
