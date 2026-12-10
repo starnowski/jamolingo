@@ -34,11 +34,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 *   Added `com.github.starnowski.jamolingo.core.operators.expand.ExpandNestedStageResult` and `com.github.starnowski.jamolingo.core.operators.expand.DefaultExpandNestedStageResult` (including `Builder`) types [67](https://github.com/starnowski/jamolingo/issues/67)
 *   Added `com.github.starnowski.jamolingo.core.operators.apply.ApplyNestedStageResult` and `com.github.starnowski.jamolingo.core.operators.apply.DefaultApplyNestedStageResult` (including `Builder`) types [67](https://github.com/starnowski/jamolingo/issues/67)
 *   Added new constructor for `com.github.starnowski.jamolingo.core.operators.apply.DefaultApplyOperatorResult` accepting `java.util.List<com.github.starnowski.jamolingo.core.operators.OlingoOperatorResult>` and `withNestedOperatorResults(List<OlingoOperatorResult>)` method to `com.github.starnowski.jamolingo.core.operators.apply.DefaultApplyOperatorResult.Builder` [67](https://github.com/starnowski/jamolingo/issues/67)
+*   Added `getFacetOperatorResults()` default method to `com.github.starnowski.jamolingo.core.operators.OlingoOperatorResult` [69](https://github.com/starnowski/jamolingo/issues/69)
+*   Added new constructor for `com.github.starnowski.jamolingo.core.operators.apply.DefaultApplyNestedStageResult` accepting `java.util.Map<java.lang.String, java.util.List<com.github.starnowski.jamolingo.core.operators.OlingoOperatorResult>>` and `withFacetOperatorResults(Map<String, List<OlingoOperatorResult>>)` method to `com.github.starnowski.jamolingo.core.operators.apply.DefaultApplyNestedStageResult.Builder` [69](https://github.com/starnowski/jamolingo/issues/69)
+*   Added new constructor for `com.github.starnowski.jamolingo.core.operators.apply.DefaultApplyOperatorResult` accepting `java.util.Map<java.lang.String, java.util.List<com.github.starnowski.jamolingo.core.operators.OlingoOperatorResult>>` and `withFacetOperatorResults(Map<String, List<OlingoOperatorResult>>)` method to `com.github.starnowski.jamolingo.core.operators.apply.DefaultApplyOperatorResult.Builder` [69](https://github.com/starnowski/jamolingo/issues/69)
+*   Added new constructor for `com.github.starnowski.jamolingo.core.operators.expand.DefaultExpandNestedStageResult` accepting `java.util.Map<java.lang.String, java.util.List<com.github.starnowski.jamolingo.core.operators.OlingoOperatorResult>>` and `withFacetOperatorResults(Map<String, List<OlingoOperatorResult>>)` method to `com.github.starnowski.jamolingo.core.operators.expand.DefaultExpandNestedStageResult.Builder` [69](https://github.com/starnowski/jamolingo/issues/69)
 
 ### Changed
 
 #### Core Module
 *   Enhanced `com.github.starnowski.jamolingo.core.operators.expand.ODataExpandToMongoAggregationPipelineParser` and `$apply` parsers (`ODataApplyToMongoAggregationPipelineParser`, `ODataApplyToMongoAtlasSearchPipelineParser`, and `ApplyItemParser` implementations) to populate `getNestedOperatorResults()` in stage order [67](https://github.com/starnowski/jamolingo/issues/67)
+*   Enhanced `com.github.starnowski.jamolingo.core.operators.apply.ConcatItemParser` to populate `getFacetOperatorResults()` on the `$facet` nested stage result keyed by facet branch name [69](https://github.com/starnowski/jamolingo/issues/69)
 
 ## [0.10.3] - 2026-12-08
 
