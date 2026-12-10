@@ -6,7 +6,9 @@ import com.github.starnowski.jamolingo.core.operators.UsedNavigationProperty;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.apache.olingo.server.api.uri.queryoption.ApplyItem;
 import org.apache.olingo.server.api.uri.queryoption.ApplyOption;
 import org.apache.olingo.server.api.uri.queryoption.apply.Concat;
@@ -29,8 +31,9 @@ public class ConcatItemParser implements ApplyItemParser {
 
   /**
    * Parses the concat apply item into an ApplyOperatorResult containing nested
-   * ApplyNestedStageResult entries for $facet (including per-branch ApplyOperatorResult instances),
-   * $project, $unwind, and $replaceRoot stages.
+   * ApplyNestedStageResult entries for $facet (including per-branch ApplyOperatorResult instances
+   * in nestedOperatorResults and keyed by facet branch name in facetOperatorResults), $project,
+   * $unwind, and $replaceRoot stages.
    *
    * @param applyItem the concat apply item
    * @param edmMongoContextFacade the resolver for EDM property to MongoDB path
@@ -54,6 +57,7 @@ public class ConcatItemParser implements ApplyItemParser {
     java.util.Set<UsedNavigationProperty> usedNavigationProperties =
         new java.util.LinkedHashSet<>();
     List<OlingoOperatorResult> branchResults = new ArrayList<>();
+    Map<String, List<OlingoOperatorResult>> facetOperatorResults = new LinkedHashMap<>();
     boolean shapeRedefined = false;
 
     int index = 0;
@@ -62,6 +66,7 @@ public class ConcatItemParser implements ApplyItemParser {
       ApplyOperatorResult innerResult =
           applyParser.parse(applyOption.getApplyItems(), edmMongoContextFacade);
       branchResults.add(innerResult);
+      facetOperatorResults.put(facetKey, Collections.singletonList(innerResult));
       facetDoc.put(facetKey, innerResult.getStageObjects());
       facetFields.add("$" + facetKey);
 
@@ -114,6 +119,7 @@ public class ConcatItemParser implements ApplyItemParser {
             .withDocumentShapeRedefined(shapeRedefined)
             .withUsedNavigationProperties(usedNavigationPropertiesList)
             .withNestedOperatorResults(branchResults)
+            .withFacetOperatorResults(facetOperatorResults)
             .build();
     DefaultApplyNestedStageResult projectStageResult =
         DefaultApplyNestedStageResult.builder()
