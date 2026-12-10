@@ -28,6 +28,7 @@ class OdataSkipToMongoSkipParserTest extends AbstractSpecification {
         result.getStageObjects().get(0) == new Document("\$skip", skipValue)
         result.getOperatorType() == OlingoOperatorType.SKIP
         result.getNestedOperatorResults().isEmpty()
+        result.getFacetOperatorResults().isEmpty()
 
         where:
         skipValue << [1, 5, 10, 100]
@@ -45,5 +46,6 @@ class OdataSkipToMongoSkipParserTest extends AbstractSpecification {
         result.getStageObjects().isEmpty()
         result.getOperatorType() == OlingoOperatorType.SKIP
         result.getNestedOperatorResults().isEmpty()
+        result.getFacetOperatorResults().isEmpty()
     }
 }

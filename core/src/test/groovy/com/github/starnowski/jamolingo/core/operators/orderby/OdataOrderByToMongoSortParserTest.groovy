@@ -35,6 +35,7 @@ class OdataOrderByToMongoSortParserTest extends AbstractSpecification {
             result.getStageObjects().get(0) == expectedBson
             result.getOperatorType() == OlingoOperatorType.ORDERBY
             result.getNestedOperatorResults().isEmpty()
+            result.getFacetOperatorResults().isEmpty()
 
         where:
             [bsonFile, edmConfigFile, orderByClause] << testCases()

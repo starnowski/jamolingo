@@ -28,6 +28,7 @@ class OdataTopToMongoLimitParserTest extends AbstractSpecification {
         result.getStageObjects().get(0) == new Document("\$limit", topValue)
         result.getOperatorType() == OlingoOperatorType.TOP
         result.getNestedOperatorResults().isEmpty()
+        result.getFacetOperatorResults().isEmpty()
 
         where:
         topValue << [1, 5, 10, 100]
@@ -45,5 +46,6 @@ class OdataTopToMongoLimitParserTest extends AbstractSpecification {
         result.getStageObjects().isEmpty()
         result.getOperatorType() == OlingoOperatorType.TOP
         result.getNestedOperatorResults().isEmpty()
+        result.getFacetOperatorResults().isEmpty()
     }
 }

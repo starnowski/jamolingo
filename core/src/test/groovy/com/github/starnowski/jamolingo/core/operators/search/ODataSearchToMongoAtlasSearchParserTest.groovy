@@ -66,6 +66,7 @@ class ODataSearchToMongoAtlasSearchParserTest extends AbstractSpecification {
         result.getAddedMongoDocumentProperties() == ["jamolingo_search_score"]
         result.getOperatorType() == OlingoOperatorType.SEARCH
         result.getNestedOperatorResults().isEmpty()
+        result.getFacetOperatorResults().isEmpty()
     }
 
     def "should return separate search and score filter stages with custom score field name"(){

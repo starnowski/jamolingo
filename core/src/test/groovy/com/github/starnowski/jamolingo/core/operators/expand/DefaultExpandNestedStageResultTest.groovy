@@ -21,8 +21,15 @@ class DefaultExpandNestedStageResultTest extends Specification {
                 .withForeignKeyProperty("_id")
                 .build()
         def nestedResult = Mock(OlingoOperatorResult)
+        def facetResult1 = Mock(OlingoOperatorResult)
+        def facetResult2 = Mock(OlingoOperatorResult)
         def mutableStages = [stage]
         def mutableNested = [nestedResult]
+        def mutableBranchList1 = new ArrayList<OlingoOperatorResult>([facetResult1])
+        def mutableBranchList2 = new ArrayList<OlingoOperatorResult>([facetResult2])
+        def mutableFacets = new LinkedHashMap<String, List<OlingoOperatorResult>>()
+        mutableFacets.put("facet_1", mutableBranchList1)
+        mutableFacets.put("facet_0", mutableBranchList2)
 
         when:
         def result1 = DefaultExpandNestedStageResult.builder()
@@ -34,9 +41,12 @@ class DefaultExpandNestedStageResultTest extends Specification {
                 .withDocumentShapeRedefined(true)
                 .withUsedNavigationProperties([navProp])
                 .withNestedOperatorResults(mutableNested)
+                .withFacetOperatorResults(mutableFacets)
                 .build()
         mutableStages.add(new Document('$unset', 'other'))
         mutableNested.clear()
+        mutableBranchList1.clear()
+        mutableFacets.put("facet_2", [facetResult2])
 
         def resultCopy = DefaultExpandNestedStageResult.builder()
                 .withDefaultExpandNestedStageResult(result1)
@@ -44,6 +54,10 @@ class DefaultExpandNestedStageResultTest extends Specification {
         def resultDifferent = DefaultExpandNestedStageResult.builder()
                 .withDefaultExpandNestedStageResult(result1)
                 .withNestedOperatorResults([])
+                .build()
+        def resultDifferentFacet = DefaultExpandNestedStageResult.builder()
+                .withDefaultExpandNestedStageResult(result1)
+                .withFacetOperatorResults([:])
                 .build()
 
         then:
@@ -56,15 +70,19 @@ class DefaultExpandNestedStageResultTest extends Specification {
         result1.isDocumentShapeRedefined()
         result1.getUsedNavigationProperties() == [navProp]
         result1.getNestedOperatorResults() == [nestedResult]
+        result1.getFacetOperatorResults() == [facet_1: [facetResult1], facet_0: [facetResult2]]
+        new ArrayList<>(result1.getFacetOperatorResults().keySet()) == ["facet_1", "facet_0"]
 
         result1 == result1
         result1 == resultCopy
         result1.hashCode() == resultCopy.hashCode()
         result1 != resultDifferent
+        result1 != resultDifferentFacet
         result1 != null
 
         result1.toString().contains("nestedOperatorResults=")
         result1.toString().contains("usedNavigationProperties=")
+        result1.toString().contains("facetOperatorResults=")
 
         when:
         result1.getStageObjects().add(new Document())
@@ -77,12 +95,30 @@ class DefaultExpandNestedStageResultTest extends Specification {
 
         then:
         thrown(UnsupportedOperationException)
+
+        when:
+        result1.getFacetOperatorResults().put("facet_extra", [])
+
+        then:
+        thrown(UnsupportedOperationException)
+
+        when:
+        result1.getFacetOperatorResults().get("facet_1").add(facetResult2)
+
+        then:
+        thrown(UnsupportedOperationException)
     }
 
-    def "should default collections to empty lists when built with defaults or nulls"() {
+    def "should default collections to empty lists and maps when built with defaults, 8-arg constructor, or nulls"() {
         when:
         def defaultBuilt = DefaultExpandNestedStageResult.builder().build()
-        def nullBuilt = new DefaultExpandNestedStageResult(null, null, null, null, null, false, null, null)
+        def eightArgBuilt = new DefaultExpandNestedStageResult(null, null, null, null, null, false, null, null)
+        def nineArgNullBuilt = new DefaultExpandNestedStageResult(null, null, null, null, null, false, null, null, null)
+        def mapWithNullList = new LinkedHashMap<String, List<OlingoOperatorResult>>()
+        mapWithNullList.put("facet_0", null)
+        def nullFacetValueBuilt = DefaultExpandNestedStageResult.builder()
+                .withFacetOperatorResults(mapWithNullList)
+                .build()
 
         then:
         defaultBuilt.getOperatorType() == OlingoOperatorType.EXPAND_NESTED_STAGE
@@ -94,7 +130,17 @@ class DefaultExpandNestedStageResultTest extends Specification {
         !defaultBuilt.isDocumentShapeRedefined()
         defaultBuilt.getUsedNavigationProperties().isEmpty()
         defaultBuilt.getNestedOperatorResults().isEmpty()
-        defaultBuilt == nullBuilt
-        defaultBuilt.hashCode() == nullBuilt.hashCode()
+        defaultBuilt.getFacetOperatorResults().isEmpty()
+        defaultBuilt == eightArgBuilt
+        defaultBuilt.hashCode() == eightArgBuilt.hashCode()
+        defaultBuilt == nineArgNullBuilt
+        defaultBuilt.hashCode() == nineArgNullBuilt.hashCode()
+        nullFacetValueBuilt.getFacetOperatorResults() == [facet_0: []]
+
+        when:
+        nullFacetValueBuilt.getFacetOperatorResults().get("facet_0").add(Mock(OlingoOperatorResult))
+
+        then:
+        thrown(UnsupportedOperationException)
     }
 }

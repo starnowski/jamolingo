@@ -29,6 +29,7 @@ class OdataCountToMongoCountParserTest extends AbstractSpecification {
         result.getAddedMongoDocumentProperties() == ["count"]
         result.getOperatorType() == OlingoOperatorType.COUNT
         result.getNestedOperatorResults().isEmpty()
+        result.getFacetOperatorResults().isEmpty()
     }
 
     def "should return expected count stage with custom field name when \$count=true"() {
@@ -79,5 +80,6 @@ class OdataCountToMongoCountParserTest extends AbstractSpecification {
         result.getStageObjects().isEmpty()
         result.getOperatorType() == OlingoOperatorType.COUNT
         result.getNestedOperatorResults().isEmpty()
+        result.getFacetOperatorResults().isEmpty()
     }
 }
