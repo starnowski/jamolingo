@@ -1,0 +1,475 @@
+package com.github.starnowski.jamolingo.core.operators.url;
+
+import com.github.starnowski.jamolingo.core.api.EdmMongoContextFacade;
+import com.github.starnowski.jamolingo.core.operators.apply.ApplySearchToMongoPipelineParser;
+import com.github.starnowski.jamolingo.core.operators.expand.ExpandParserContext;
+import com.github.starnowski.jamolingo.core.operators.filter.MongoFilterVisitorCommonContext;
+import com.github.starnowski.jamolingo.core.operators.orderby.OdataOrderByToMongoSortParserContext;
+import com.github.starnowski.jamolingo.core.operators.search.ODataSearchToMongoAtlasSearchLookupParser;
+import com.github.starnowski.jamolingo.core.operators.search.ODataSearchToMongoAtlasSearchOptions;
+import com.github.starnowski.jamolingo.core.operators.search.ODataSearchToMongoTextSearchParser;
+import com.github.starnowski.jamolingo.core.operators.search.SearchOperatorResult;
+import com.github.starnowski.jamolingo.core.operators.select.OdataSelectToMongoProjectParserContext;
+import com.github.starnowski.jamolingo.core.utils.NavigationPropertyLookupContext;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.Objects;
+import java.util.Set;
+
+/** Default immutable implementation of {@link UrlParserContext}. */
+public class DefaultUrlParserContext implements UrlParserContext {
+
+  private final Set<UrlParserMode> modes;
+  private final EdmMongoContextFacade edmMongoContextFacade;
+  private final String countFieldName;
+  private final MongoFilterVisitorCommonContext filterVisitorCommonContext;
+  private final OdataOrderByToMongoSortParserContext orderByParserContext;
+  private final OdataSelectToMongoProjectParserContext selectParserContext;
+  private final ExpandParserContext expandParserContext;
+  private final ODataSearchToMongoTextSearchParser<
+          ODataSearchToMongoAtlasSearchOptions, ? extends SearchOperatorResult>
+      searchParser;
+  private final ODataSearchToMongoAtlasSearchLookupParser lookupSearchParser;
+  private final ODataSearchToMongoAtlasSearchOptions searchOptions;
+  private final ApplySearchToMongoPipelineParser applySearchToMongoPipelineParser;
+  private final NavigationPropertyLookupContext navigationPropertyLookupContext;
+
+  /**
+   * Constructs a new DefaultUrlParserContext.
+   *
+   * @param modes the ordered collection of execution modes (defaults to LIST if null or empty)
+   * @param edmMongoContextFacade the EDM-to-MongoDB context facade
+   * @param countFieldName the count field name (defaults to "count" if null or empty)
+   * @param filterVisitorCommonContext the optional common context for $filter
+   * @param orderByParserContext the optional context for $orderby
+   * @param selectParserContext the optional context for $select
+   * @param expandParserContext the optional context for $expand
+   * @param searchParser the optional primary search parser
+   * @param lookupSearchParser the optional lookup search parser
+   * @param searchOptions the optional Atlas Search options
+   * @param applySearchToMongoPipelineParser the optional search parser for $apply search(...)
+   * @param navigationPropertyLookupContext the optional navigation property lookup context
+   * @throws IllegalArgumentException if modes contains a null element
+   */
+  public DefaultUrlParserContext(
+      Collection<UrlParserMode> modes,
+      EdmMongoContextFacade edmMongoContextFacade,
+      String countFieldName,
+      MongoFilterVisitorCommonContext filterVisitorCommonContext,
+      OdataOrderByToMongoSortParserContext orderByParserContext,
+      OdataSelectToMongoProjectParserContext selectParserContext,
+      ExpandParserContext expandParserContext,
+      ODataSearchToMongoTextSearchParser<
+              ODataSearchToMongoAtlasSearchOptions, ? extends SearchOperatorResult>
+          searchParser,
+      ODataSearchToMongoAtlasSearchLookupParser lookupSearchParser,
+      ODataSearchToMongoAtlasSearchOptions searchOptions,
+      ApplySearchToMongoPipelineParser applySearchToMongoPipelineParser,
+      NavigationPropertyLookupContext navigationPropertyLookupContext) {
+    this.modes = copyModes(modes);
+    this.edmMongoContextFacade = edmMongoContextFacade;
+    this.countFieldName =
+        countFieldName != null && !countFieldName.isEmpty()
+            ? countFieldName
+            : DEFAULT_COUNT_FIELD_NAME;
+    this.filterVisitorCommonContext = filterVisitorCommonContext;
+    this.orderByParserContext = orderByParserContext;
+    this.selectParserContext = selectParserContext;
+    this.expandParserContext = expandParserContext;
+    this.searchParser = searchParser;
+    this.lookupSearchParser = lookupSearchParser;
+    this.searchOptions = searchOptions;
+    this.applySearchToMongoPipelineParser = applySearchToMongoPipelineParser;
+    this.navigationPropertyLookupContext = navigationPropertyLookupContext;
+  }
+
+  private static Set<UrlParserMode> copyModes(Collection<UrlParserMode> modes) {
+    if (modes == null || modes.isEmpty()) {
+      return Collections.singleton(UrlParserMode.LIST);
+    }
+    Set<UrlParserMode> copy = new LinkedHashSet<>();
+    for (UrlParserMode mode : modes) {
+      if (mode == null) {
+        throw new IllegalArgumentException("UrlParserMode cannot be null");
+      }
+      copy.add(mode);
+    }
+    return Collections.unmodifiableSet(copy);
+  }
+
+  @Override
+  public Set<UrlParserMode> getModes() {
+    return modes;
+  }
+
+  @Override
+  public EdmMongoContextFacade getEdmMongoContextFacade() {
+    return edmMongoContextFacade;
+  }
+
+  @Override
+  public String getCountFieldName() {
+    return countFieldName;
+  }
+
+  @Override
+  public MongoFilterVisitorCommonContext getFilterVisitorCommonContext() {
+    return filterVisitorCommonContext;
+  }
+
+  @Override
+  public OdataOrderByToMongoSortParserContext getOrderByParserContext() {
+    return orderByParserContext;
+  }
+
+  @Override
+  public OdataSelectToMongoProjectParserContext getSelectParserContext() {
+    return selectParserContext;
+  }
+
+  @Override
+  public ExpandParserContext getExpandParserContext() {
+    return expandParserContext;
+  }
+
+  @Override
+  public ODataSearchToMongoTextSearchParser<
+          ODataSearchToMongoAtlasSearchOptions, ? extends SearchOperatorResult>
+      getSearchParser() {
+    return searchParser;
+  }
+
+  @Override
+  public ODataSearchToMongoAtlasSearchLookupParser getLookupSearchParser() {
+    return lookupSearchParser;
+  }
+
+  @Override
+  public ODataSearchToMongoAtlasSearchOptions getSearchOptions() {
+    return searchOptions;
+  }
+
+  @Override
+  public ApplySearchToMongoPipelineParser getApplySearchToMongoPipelineParser() {
+    return applySearchToMongoPipelineParser;
+  }
+
+  @Override
+  public NavigationPropertyLookupContext getNavigationPropertyLookupContext() {
+    return navigationPropertyLookupContext;
+  }
+
+  @Override
+  public boolean equals(Object o) {
+    if (this == o) return true;
+    if (o == null || getClass() != o.getClass()) return false;
+    DefaultUrlParserContext that = (DefaultUrlParserContext) o;
+    return Objects.equals(modes, that.modes)
+        && Objects.equals(edmMongoContextFacade, that.edmMongoContextFacade)
+        && Objects.equals(countFieldName, that.countFieldName)
+        && Objects.equals(filterVisitorCommonContext, that.filterVisitorCommonContext)
+        && Objects.equals(orderByParserContext, that.orderByParserContext)
+        && Objects.equals(selectParserContext, that.selectParserContext)
+        && Objects.equals(expandParserContext, that.expandParserContext)
+        && Objects.equals(searchParser, that.searchParser)
+        && Objects.equals(lookupSearchParser, that.lookupSearchParser)
+        && Objects.equals(searchOptions, that.searchOptions)
+        && Objects.equals(applySearchToMongoPipelineParser, that.applySearchToMongoPipelineParser)
+        && Objects.equals(navigationPropertyLookupContext, that.navigationPropertyLookupContext);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hash(
+        modes,
+        edmMongoContextFacade,
+        countFieldName,
+        filterVisitorCommonContext,
+        orderByParserContext,
+        selectParserContext,
+        expandParserContext,
+        searchParser,
+        lookupSearchParser,
+        searchOptions,
+        applySearchToMongoPipelineParser,
+        navigationPropertyLookupContext);
+  }
+
+  @Override
+  public String toString() {
+    return "DefaultUrlParserContext{"
+        + "modes="
+        + modes
+        + ", edmMongoContextFacade="
+        + edmMongoContextFacade
+        + ", countFieldName='"
+        + countFieldName
+        + '\''
+        + ", filterVisitorCommonContext="
+        + filterVisitorCommonContext
+        + ", orderByParserContext="
+        + orderByParserContext
+        + ", selectParserContext="
+        + selectParserContext
+        + ", expandParserContext="
+        + expandParserContext
+        + ", searchParser="
+        + searchParser
+        + ", lookupSearchParser="
+        + lookupSearchParser
+        + ", searchOptions="
+        + searchOptions
+        + ", applySearchToMongoPipelineParser="
+        + applySearchToMongoPipelineParser
+        + ", navigationPropertyLookupContext="
+        + navigationPropertyLookupContext
+        + '}';
+  }
+
+  /**
+   * Creates a new Builder for DefaultUrlParserContext.
+   *
+   * @return a new builder instance
+   */
+  public static Builder builder() {
+    return new Builder();
+  }
+
+  /** Builder for DefaultUrlParserContext. */
+  public static class Builder {
+
+    private final Set<UrlParserMode> modes = new LinkedHashSet<>();
+    private EdmMongoContextFacade edmMongoContextFacade;
+    private String countFieldName = DEFAULT_COUNT_FIELD_NAME;
+    private MongoFilterVisitorCommonContext filterVisitorCommonContext;
+    private OdataOrderByToMongoSortParserContext orderByParserContext;
+    private OdataSelectToMongoProjectParserContext selectParserContext;
+    private ExpandParserContext expandParserContext;
+    private ODataSearchToMongoTextSearchParser<
+            ODataSearchToMongoAtlasSearchOptions, ? extends SearchOperatorResult>
+        searchParser;
+    private ODataSearchToMongoAtlasSearchLookupParser lookupSearchParser;
+    private ODataSearchToMongoAtlasSearchOptions searchOptions;
+    private ApplySearchToMongoPipelineParser applySearchToMongoPipelineParser;
+    private NavigationPropertyLookupContext navigationPropertyLookupContext;
+
+    /** Creates a new Builder instance. */
+    public Builder() {}
+
+    /**
+     * Copies all properties from an existing DefaultUrlParserContext.
+     *
+     * @param defaultUrlParserContext the context to copy from
+     * @return this builder
+     */
+    public Builder withDefaultUrlParserContext(DefaultUrlParserContext defaultUrlParserContext) {
+      this.modes.clear();
+      this.modes.addAll(defaultUrlParserContext.modes);
+      this.edmMongoContextFacade = defaultUrlParserContext.edmMongoContextFacade;
+      this.countFieldName = defaultUrlParserContext.countFieldName;
+      this.filterVisitorCommonContext = defaultUrlParserContext.filterVisitorCommonContext;
+      this.orderByParserContext = defaultUrlParserContext.orderByParserContext;
+      this.selectParserContext = defaultUrlParserContext.selectParserContext;
+      this.expandParserContext = defaultUrlParserContext.expandParserContext;
+      this.searchParser = defaultUrlParserContext.searchParser;
+      this.lookupSearchParser = defaultUrlParserContext.lookupSearchParser;
+      this.searchOptions = defaultUrlParserContext.searchOptions;
+      this.applySearchToMongoPipelineParser =
+          defaultUrlParserContext.applySearchToMongoPipelineParser;
+      this.navigationPropertyLookupContext =
+          defaultUrlParserContext.navigationPropertyLookupContext;
+      return this;
+    }
+
+    /**
+     * Adds one or more execution modes to this context in the order provided.
+     *
+     * @param modes the modes to add
+     * @return this builder
+     * @throws IllegalArgumentException if any provided mode is null
+     */
+    public Builder addMode(UrlParserMode... modes) {
+      if (modes != null) {
+        for (UrlParserMode mode : modes) {
+          if (mode == null) {
+            throw new IllegalArgumentException("UrlParserMode cannot be null");
+          }
+          this.modes.add(mode);
+        }
+      }
+      return this;
+    }
+
+    /**
+     * Replaces the execution modes with the provided collection of modes.
+     *
+     * @param modes the collection of modes to set
+     * @return this builder
+     * @throws IllegalArgumentException if the collection contains a null element
+     */
+    public Builder withModes(Collection<UrlParserMode> modes) {
+      this.modes.clear();
+      if (modes != null) {
+        for (UrlParserMode mode : modes) {
+          if (mode == null) {
+            throw new IllegalArgumentException("UrlParserMode cannot be null");
+          }
+          this.modes.add(mode);
+        }
+      }
+      return this;
+    }
+
+    /**
+     * Sets the EDM-to-MongoDB context facade.
+     *
+     * @param edmMongoContextFacade the EDM MongoDB context facade
+     * @return this builder
+     */
+    public Builder withEdmMongoContextFacade(EdmMongoContextFacade edmMongoContextFacade) {
+      this.edmMongoContextFacade = edmMongoContextFacade;
+      return this;
+    }
+
+    /**
+     * Sets the field name used in the MongoDB $count stage.
+     *
+     * @param countFieldName the count field name
+     * @return this builder
+     */
+    public Builder withCountFieldName(String countFieldName) {
+      this.countFieldName = countFieldName;
+      return this;
+    }
+
+    /**
+     * Sets the common context for the $filter visitor.
+     *
+     * @param filterVisitorCommonContext the filter visitor common context
+     * @return this builder
+     */
+    public Builder withFilterVisitorCommonContext(
+        MongoFilterVisitorCommonContext filterVisitorCommonContext) {
+      this.filterVisitorCommonContext = filterVisitorCommonContext;
+      return this;
+    }
+
+    /**
+     * Sets the context for the $orderby parser.
+     *
+     * @param orderByParserContext the orderby parser context
+     * @return this builder
+     */
+    public Builder withOrderByParserContext(
+        OdataOrderByToMongoSortParserContext orderByParserContext) {
+      this.orderByParserContext = orderByParserContext;
+      return this;
+    }
+
+    /**
+     * Sets the context for the $select parser.
+     *
+     * @param selectParserContext the select parser context
+     * @return this builder
+     */
+    public Builder withSelectParserContext(
+        OdataSelectToMongoProjectParserContext selectParserContext) {
+      this.selectParserContext = selectParserContext;
+      return this;
+    }
+
+    /**
+     * Sets the context for the $expand parser.
+     *
+     * @param expandParserContext the expand parser context
+     * @return this builder
+     */
+    public Builder withExpandParserContext(ExpandParserContext expandParserContext) {
+      this.expandParserContext = expandParserContext;
+      return this;
+    }
+
+    /**
+     * Sets the primary text search parser.
+     *
+     * @param searchParser the search parser
+     * @return this builder
+     */
+    public Builder withSearchParser(
+        ODataSearchToMongoTextSearchParser<
+                ODataSearchToMongoAtlasSearchOptions, ? extends SearchOperatorResult>
+            searchParser) {
+      this.searchParser = searchParser;
+      return this;
+    }
+
+    /**
+     * Sets the Atlas Search lookup parser used when $search runs after earlier pipeline stages.
+     *
+     * @param lookupSearchParser the lookup search parser
+     * @return this builder
+     */
+    public Builder withLookupSearchParser(
+        ODataSearchToMongoAtlasSearchLookupParser lookupSearchParser) {
+      this.lookupSearchParser = lookupSearchParser;
+      return this;
+    }
+
+    /**
+     * Sets the Atlas Search options passed to search parsers.
+     *
+     * @param searchOptions the Atlas Search options
+     * @return this builder
+     */
+    public Builder withSearchOptions(ODataSearchToMongoAtlasSearchOptions searchOptions) {
+      this.searchOptions = searchOptions;
+      return this;
+    }
+
+    /**
+     * Sets the delegate search parser for search(...) transformations inside $apply.
+     *
+     * @param applySearchToMongoPipelineParser the apply search delegate parser
+     * @return this builder
+     */
+    public Builder withApplySearchToMongoPipelineParser(
+        ApplySearchToMongoPipelineParser applySearchToMongoPipelineParser) {
+      this.applySearchToMongoPipelineParser = applySearchToMongoPipelineParser;
+      return this;
+    }
+
+    /**
+     * Sets the navigation property lookup context.
+     *
+     * @param navigationPropertyLookupContext the navigation property lookup context
+     * @return this builder
+     */
+    public Builder withNavigationPropertyLookupContext(
+        NavigationPropertyLookupContext navigationPropertyLookupContext) {
+      this.navigationPropertyLookupContext = navigationPropertyLookupContext;
+      return this;
+    }
+
+    /**
+     * Builds a new DefaultUrlParserContext instance.
+     *
+     * @return the created DefaultUrlParserContext
+     */
+    public DefaultUrlParserContext build() {
+      return new DefaultUrlParserContext(
+          modes,
+          edmMongoContextFacade,
+          countFieldName,
+          filterVisitorCommonContext,
+          orderByParserContext,
+          selectParserContext,
+          expandParserContext,
+          searchParser,
+          lookupSearchParser,
+          searchOptions,
+          applySearchToMongoPipelineParser,
+          navigationPropertyLookupContext);
+    }
+  }
+}
