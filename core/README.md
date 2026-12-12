@@ -405,13 +405,15 @@ The `UrlParser` class (`com.github.starnowski.jamolingo.core.operators.url.UrlPa
 
 **Key Details:**
 - `UrlResult` implements `OlingoOperatorResult` and populates `getNestedOperatorResults()` with the ordered operator results that contributed stages.
-- `UrlParserContext` (`DefaultUrlParserContext`) accepts one or more modes via `addMode(UrlParserMode...)` (defaulting to `UrlParserMode.LIST`), optional `EdmMongoContextFacade`, custom `countFieldName` (default `"count"`), optional per-operator contexts/parsers (`MongoFilterVisitorCommonContext`, `OdataOrderByToMongoSortParserContext`, `OdataSelectToMongoProjectParserContext`, `ExpandParserContext`, Atlas/lookup search parsers & options, `ApplySearchToMongoPipelineParser`), and optional `NavigationPropertyLookupContext`.
+- `UrlParserContext` (`DefaultUrlParserContext`) accepts one or more modes via `addMode(UrlParserMode...)` (defaulting to `UrlParserMode.LIST`), optional `EdmMongoContextFacade`, custom `countFieldName` (default `"count"`), optional per-operator contexts/parsers (`MongoFilterVisitorCommonContext`, `OdataOrderByToMongoSortParserContext`, `OdataSelectToMongoProjectParserContext`, `ExpandParserContext`, Atlas/lookup search parsers & options, `ApplySearchToMongoPipelineParser`), optional `NavigationPropertyLookupContext`, and `AutoNavigationLookupsStageBuilderConfig` (`DefaultAutoNavigationLookupsStageBuilderConfig`).
+- **Opt-in automatic navigation lookups**: Automatic `$lookup`/`$unwind` (and temporary `$unset`) stage generation when `$apply`, `$filter`, `$orderby`, or `$select` reference navigation properties is **disabled by default** even if `NavigationPropertyLookupContext` is configured. To enable it per operator, configure `DefaultAutoNavigationLookupsStageBuilderConfig` (`withSelect(boolean)`, `withFilter(boolean)`, `withOrder(boolean)`, `withApply(boolean)` — all default to `false`) on `DefaultUrlParserContext`.
 - When `$search` follows earlier stages (such as `$apply`), `UrlParser` automatically delegates to the configured `ODataSearchToMongoAtlasSearchLookupParser`.
 - When both `$expand` and `$select` (non-wildcard) are present, expanded root fields are preserved in the `$project` stage.
 
 **Usage:**
 
 ```java
+import com.github.starnowski.jamolingo.core.operators.url.DefaultAutoNavigationLookupsStageBuilderConfig;
 import com.github.starnowski.jamolingo.core.operators.url.DefaultUrlParserContext;
 import com.github.starnowski.jamolingo.core.operators.url.UrlParser;
 import com.github.starnowski.jamolingo.core.operators.url.UrlParserContext;
@@ -425,6 +427,12 @@ import org.bson.conversions.Bson;
 UrlParser parser = new UrlParser();
 UrlParserContext context = DefaultUrlParserContext.builder()
     .addMode(UrlParserMode.LIST, UrlParserMode.COUNT)
+    // Optional: opt-in to automatic navigation property $lookup/$unset stages per operator (all default to false)
+    .withAutoNavigationLookupsStageBuilderConfig(
+        DefaultAutoNavigationLookupsStageBuilderConfig.builder()
+            .withFilter(true)
+            .withOrder(true)
+            .build())
     .build();
 
 // 2. Parse UriInfo

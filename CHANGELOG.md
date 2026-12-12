@@ -43,12 +43,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 *   Added `com.github.starnowski.jamolingo.core.operators.url.UrlResult` and `com.github.starnowski.jamolingo.core.operators.url.DefaultUrlResult` (including `Builder`) types [71](https://github.com/starnowski/jamolingo/issues/71)
 *   Added `com.github.starnowski.jamolingo.core.operators.url.UrlParserContext` and `com.github.starnowski.jamolingo.core.operators.url.DefaultUrlParserContext` (including `Builder`) types [71](https://github.com/starnowski/jamolingo/issues/71)
 *   Added `com.github.starnowski.jamolingo.core.operators.url.UrlParser` type for translating OData system query options in OData v4.01 evaluation order across `LIST`, `COUNT`, and `LIST_COUNT` modes [71](https://github.com/starnowski/jamolingo/issues/71)
+*   Added `com.github.starnowski.jamolingo.core.operators.url.AutoNavigationLookupsStageBuilderConfig` and `com.github.starnowski.jamolingo.core.operators.url.DefaultAutoNavigationLookupsStageBuilderConfig` (including `Builder`) types for opt-in automatic navigation property lookup configuration (`select`, `filter`, `order`, `apply`, all defaulting to `false`) [71](https://github.com/starnowski/jamolingo/issues/71)
+*   Added `getAutoNavigationLookupsStageBuilderConfig()` method to `com.github.starnowski.jamolingo.core.operators.url.UrlParserContext` and `com.github.starnowski.jamolingo.core.operators.url.DefaultUrlParserContext`, along with a 13-argument constructor and `withAutoNavigationLookupsStageBuilderConfig(AutoNavigationLookupsStageBuilderConfig)` builder method on `DefaultUrlParserContext` [71](https://github.com/starnowski/jamolingo/issues/71)
 
 ### Changed
 
 #### Core Module
 *   Enhanced `com.github.starnowski.jamolingo.core.operators.expand.ODataExpandToMongoAggregationPipelineParser` and `$apply` parsers (`ODataApplyToMongoAggregationPipelineParser`, `ODataApplyToMongoAtlasSearchPipelineParser`, and `ApplyItemParser` implementations) to populate `getNestedOperatorResults()` in stage order [67](https://github.com/starnowski/jamolingo/issues/67)
 *   Enhanced `com.github.starnowski.jamolingo.core.operators.apply.ConcatItemParser` to populate `getFacetOperatorResults()` on the `$facet` nested stage result keyed by facet branch name [69](https://github.com/starnowski/jamolingo/issues/69)
+*   Updated `com.github.starnowski.jamolingo.core.operators.url.UrlParser` so automatic navigation property `$lookup`/`$unwind`/`$unset` stage generation is disabled by default and opt-in per operator via `UrlParserContext#getAutoNavigationLookupsStageBuilderConfig()` [71](https://github.com/starnowski/jamolingo/issues/71)
 
 ## [0.10.3] - 2026-12-08
 
