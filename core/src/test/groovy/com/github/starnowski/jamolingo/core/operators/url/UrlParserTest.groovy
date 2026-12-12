@@ -636,7 +636,7 @@ class UrlParserTest extends AbstractSpecification {
     // Navigation property lookup/unset and custom operator contexts
     // -------------------------------------------------------------------------
 
-    def "should inject navigation property \$lookup and \$unset stages when NavigationPropertyLookupContext is configured"() {
+    def "should not inject navigation property \$lookup and \$unset stages by default even when NavigationPropertyLookupContext is configured"() {
         given:
         Edm edm = loadEmdProvider("edm/edm_expand.xml")
         UriInfo uriInfo = new Parser(edm, OData.newInstance())
@@ -645,22 +645,35 @@ class UrlParserTest extends AbstractSpecification {
                 .withRootEdmEntityTypeName("MyService.Example2")
                 .withEdmTablesToMongoDBCollections([(new KeyValue<>("MyService", "Example2")): "examples2"])
                 .build()
-        def context = DefaultUrlParserContext.builder()
+        def defaultContext = DefaultUrlParserContext.builder()
                 .addMode(UrlParserMode.LIST)
                 .withNavigationPropertyLookupContext(navLookupContext)
+                .build()
+        def enabledContext = DefaultUrlParserContext.builder()
+                .addMode(UrlParserMode.LIST)
+                .withNavigationPropertyLookupContext(navLookupContext)
+                .withAutoNavigationLookupsStageBuilderConfig(
+                        DefaultAutoNavigationLookupsStageBuilderConfig.builder()
+                                .withFilter(true)
+                                .build())
                 .build()
         def tested = new UrlParser()
 
         when:
-        def result = tested.parse(uriInfo, context).get(0)
+        def defaultResult = tested.parse(uriInfo, defaultContext).get(0)
+        def enabledResult = tested.parse(uriInfo, enabledContext).get(0)
 
         then:
-        // Expect $lookup -> $unwind -> $match -> $unset
-        result.getStageObjects().size() == 4
-        ((Document) result.getStageObjects()[0]).containsKey('$lookup')
-        ((Document) result.getStageObjects()[1]).containsKey('$unwind')
-        ((Document) result.getStageObjects()[2]).containsKey('$match')
-        result.getStageObjects()[3] == new Document('$unset', ['parent'])
+        // Default: only $match stage, no $lookup/$unwind/$unset
+        defaultResult.getStageObjects().size() == 1
+        ((Document) defaultResult.getStageObjects()[0]).containsKey('$match')
+
+        // Opt-in enabled for $filter: $lookup -> $unwind -> $match -> $unset
+        enabledResult.getStageObjects().size() == 4
+        ((Document) enabledResult.getStageObjects()[0]).containsKey('$lookup')
+        ((Document) enabledResult.getStageObjects()[1]).containsKey('$unwind')
+        ((Document) enabledResult.getStageObjects()[2]).containsKey('$match')
+        enabledResult.getStageObjects()[3] == new Document('$unset', ['parent'])
     }
 
     def "should apply custom orderByParserContext prepended sort properties and selectParserContext additionalFields"() {

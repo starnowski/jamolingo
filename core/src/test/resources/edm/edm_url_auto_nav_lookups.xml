@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx">
+    <edmx:DataServices>
+        <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="MyService">
+            <EntityType Name="MainItem">
+                <Key>
+                    <PropertyRef Name="_id" />
+                </Key>
+                <Property Name="_id" Type="Edm.Int32" Nullable="false" />
+                <Property Name="title" Type="Edm.String" />
+                <Property Name="amount" Type="Edm.Int32" />
+                <NavigationProperty
+                        Name="selectRef"
+                        Type="MyService.SelectRef"
+                        Nullable="true"
+                        Partner="mainItem" />
+                <NavigationProperty
+                        Name="filterRef"
+                        Type="MyService.FilterRef"
+                        Nullable="true"
+                        Partner="mainItem" />
+                <NavigationProperty
+                        Name="orderRef"
+                        Type="MyService.OrderRef"
+                        Nullable="true"
+                        Partner="mainItem" />
+                <NavigationProperty
+                        Name="applyRef"
+                        Type="MyService.ApplyRef"
+                        Nullable="true"
+                        Partner="mainItem" />
+            </EntityType>
+            <EntityType Name="SelectRef">
+                <Key>
+                    <PropertyRef Name="_id" />
+                </Key>
+                <Property Name="_id" Type="Edm.Int32" Nullable="false" />
+                <Property Name="label" Type="Edm.String" />
+                <Property Name="mainItemId" Type="Edm.Int32" />
+                <NavigationProperty
+                        Name="mainItem"
+                        Type="MyService.MainItem"
+                        Nullable="true"
+                        Partner="selectRef">
+                    <ReferentialConstraint Property="mainItemId" ReferencedProperty="_id" />
+                </NavigationProperty>
+            </EntityType>
+            <EntityType Name="FilterRef">
+                <Key>
+                    <PropertyRef Name="_id" />
+                </Key>
+                <Property Name="_id" Type="Edm.Int32" Nullable="false" />
+                <Property Name="status" Type="Edm.String" />
+                <Property Name="mainItemId" Type="Edm.Int32" />
+                <NavigationProperty
+                        Name="mainItem"
+                        Type="MyService.MainItem"
+                        Nullable="true"
+                        Partner="filterRef">
+                    <ReferentialConstraint Property="mainItemId" ReferencedProperty="_id" />
+                </NavigationProperty>
+            </EntityType>
+            <EntityType Name="OrderRef">
+                <Key>
+                    <PropertyRef Name="_id" />
+                </Key>
+                <Property Name="_id" Type="Edm.Int32" Nullable="false" />
+                <Property Name="priority" Type="Edm.Int32" />
+                <Property Name="mainItemId" Type="Edm.Int32" />
+                <NavigationProperty
+                        Name="mainItem"
+                        Type="MyService.MainItem"
+                        Nullable="true"
+                        Partner="orderRef">
+                    <ReferentialConstraint Property="mainItemId" ReferencedProperty="_id" />
+                </NavigationProperty>
+            </EntityType>
+            <EntityType Name="ApplyRef">
+                <Key>
+                    <PropertyRef Name="_id" />
+                </Key>
+                <Property Name="_id" Type="Edm.Int32" Nullable="false" />
+                <Property Name="region" Type="Edm.String" />
+                <Property Name="score" Type="Edm.Int32" />
+                <Property Name="mainItemId" Type="Edm.Int32" />
+                <NavigationProperty
+                        Name="mainItem"
+                        Type="MyService.MainItem"
+                        Nullable="true"
+                        Partner="applyRef">
+                    <ReferentialConstraint Property="mainItemId" ReferencedProperty="_id" />
+                </NavigationProperty>
+            </EntityType>
+            <EntityContainer Name="Container">
+                <EntitySet Name="mainItems" EntityType="MyService.MainItem">
+                    <NavigationPropertyBinding Path="selectRef" Target="selectRefs" />
+                    <NavigationPropertyBinding Path="filterRef" Target="filterRefs" />
+                    <NavigationPropertyBinding Path="orderRef" Target="orderRefs" />
+                    <NavigationPropertyBinding Path="applyRef" Target="applyRefs" />
+                </EntitySet>
+                <EntitySet Name="selectRefs" EntityType="MyService.SelectRef">
+                    <NavigationPropertyBinding Path="mainItem" Target="mainItems" />
+                </EntitySet>
+                <EntitySet Name="filterRefs" EntityType="MyService.FilterRef">
+                    <NavigationPropertyBinding Path="mainItem" Target="mainItems" />
+                </EntitySet>
+                <EntitySet Name="orderRefs" EntityType="MyService.OrderRef">
+                    <NavigationPropertyBinding Path="mainItem" Target="mainItems" />
+                </EntitySet>
+                <EntitySet Name="applyRefs" EntityType="MyService.ApplyRef">
+                    <NavigationPropertyBinding Path="mainItem" Target="mainItems" />
+                </EntitySet>
+            </EntityContainer>
+        </Schema>
+    </edmx:DataServices>
+</edmx:Edmx>
