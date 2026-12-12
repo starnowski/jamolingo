@@ -786,7 +786,9 @@ public class UrlParser {
       if (result == null) {
         continue;
       }
-      // TODO Check if this is correct strategy, specially with the $apply
+      // TODO Check if this is correct strategy, specially with the $apply,
+      // TODO Check tests case for removed and added properties, specially if custom handler are
+      // going to be added
       if (result.getUsedMongoDocumentProperties() != null) {
         usedProperties.addAll(result.getUsedMongoDocumentProperties());
       }
