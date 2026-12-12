@@ -5,6 +5,7 @@ import com.github.starnowski.jamolingo.core.api.EdmPropertyMongoPathResolver
 import com.github.starnowski.jamolingo.core.context.DefaultEdmMongoContextFacade
 import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType
 import com.github.starnowski.jamolingo.core.operators.UsedNavigationProperty
+import com.github.starnowski.jamolingo.core.operators.search.ODataSearchToMongoAtlasSearchLookupParser
 import com.github.starnowski.jamolingo.core.operators.search.ODataSearchToMongoAtlasSearchOptions
 import com.github.starnowski.jamolingo.core.operators.search.ODataSearchToMongoAtlasSearchParser
 import com.github.starnowski.jamolingo.core.operators.search.SearchDocumentForQueryStringFactory
@@ -560,6 +561,149 @@ class ODataApplyToMongoAggregationPipelineParserTest extends AbstractSpecificati
 
         and: "result object should contains results nested object with the right order"
         result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
+    }
+
+    @Unroll
+    def "should parse \$apply=search(#searchExpr) matching ODataSearchToMongoAtlasSearchParser"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm6_filter_main.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("examples2", "\$apply=search(" + searchExpr + ")", null, null)
+        def factory = new SearchDocumentForQueryStringFactory() {
+            @Override
+            Bson build(SearchExpression searchExpression, SearchDocumentForQueryStringFactory.QueryStringParsingResult queryStringParsingResult, ODataSearchToMongoAtlasSearchOptions options) {
+                return new Document("index", "atlas_search_index")
+                        .append("queryString", new Document("query", queryStringParsingResult.getQuery()).append("defaultPath", "plainString"))
+            }
+        }
+        def primaryParser = new ODataSearchToMongoAtlasSearchParser(factory)
+        def searchItem = (org.apache.olingo.server.api.uri.queryoption.apply.Search) uriInfo.getApplyOption().getApplyItems()[0]
+        def expectedStages = primaryParser.parse(searchItem.getSearchOption()).getStageObjects()
+        def parser = new ODataApplyToMongoAggregationPipelineParser(
+                new ODataApplyToMongoAtlasSearchPipelineParser(primaryParser)
+        )
+
+        when:
+        def result = parser.parse(uriInfo.getApplyOption(), DefaultEdmMongoContextFacade.builder().build())
+
+        then:
+        result.getOperatorType() == OlingoOperatorType.APPLY
+        result.getStageObjects() == expectedStages
+        result.getNestedOperatorResults().collect { it.getOperatorType() } == [OlingoOperatorType.SEARCH]
+
+        where:
+        searchExpr << [
+                "database",
+                "search",
+                "database AND search",
+                "database OR \"only search\""
+        ]
+    }
+
+    @Unroll
+    def "should parse \$apply with transformations after search: #applyQuery"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm6_filter_main.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("examples2", "\$apply=" + applyQuery, null, null)
+        def factory = new SearchDocumentForQueryStringFactory() {
+            @Override
+            Bson build(SearchExpression searchExpression, SearchDocumentForQueryStringFactory.QueryStringParsingResult queryStringParsingResult, ODataSearchToMongoAtlasSearchOptions options) {
+                return new Document("index", "atlas_search_index")
+                        .append("queryString", new Document("query", queryStringParsingResult.getQuery()).append("defaultPath", "plainString"))
+            }
+        }
+        def parser = new ODataApplyToMongoAggregationPipelineParser(
+                new ODataApplyToMongoAtlasSearchPipelineParser(new ODataSearchToMongoAtlasSearchParser(factory))
+        )
+
+        when:
+        def result = parser.parse(uriInfo.getApplyOption(), DefaultEdmMongoContextFacade.builder().build())
+
+        then:
+        result.getOperatorType() == OlingoOperatorType.APPLY
+        result.getNestedOperatorResults().collect { it.getOperatorType() } == expectedNestedTypes
+        ((Document) result.getStageObjects()[0]).containsKey('$search')
+        result.getStageObjects() == result.getNestedOperatorResults().stream().flatMap(r -> r.getStageObjects().stream()).collect(Collectors.toList())
+
+        where:
+        applyQuery                                            | expectedNestedTypes
+        "search(search)/filter(plainString eq 'only search')" | [OlingoOperatorType.SEARCH, OlingoOperatorType.FILTER]
+        "search(search)/groupby((plainString))"               | [OlingoOperatorType.SEARCH, OlingoOperatorType.APPLY_ITEM]
+    }
+
+    def "should parse \$apply=filter(...)/search(...) using lookup search parser when search is not first item"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm6_filter_main.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("examples2", "\$apply=filter(contains(plainString,'search'))/search(database)", null, null)
+        def factory = new SearchDocumentForQueryStringFactory() {
+            @Override
+            Bson build(SearchExpression searchExpression, SearchDocumentForQueryStringFactory.QueryStringParsingResult queryStringParsingResult, ODataSearchToMongoAtlasSearchOptions options) {
+                return new Document("index", "atlas_search_index")
+                        .append("queryString", new Document("query", queryStringParsingResult.getQuery()).append("defaultPath", "plainString"))
+            }
+        }
+        def primaryParser = new ODataSearchToMongoAtlasSearchParser(factory)
+        def lookupParser = ODataSearchToMongoAtlasSearchLookupParser.builder()
+                .withCollectionName("Items")
+                .withAsPropertyName("metaResult")
+                .withSearchDocumentFactory(factory)
+                .build()
+        def parser = new ODataApplyToMongoAggregationPipelineParser(
+                new ODataApplyToMongoAtlasSearchPipelineParser(primaryParser, lookupParser)
+        )
+
+        when:
+        def result = parser.parse(uriInfo.getApplyOption(), DefaultEdmMongoContextFacade.builder().build())
+
+        then:
+        result.getOperatorType() == OlingoOperatorType.APPLY
+        result.getNestedOperatorResults().collect { it.getOperatorType() } == [
+                OlingoOperatorType.FILTER,
+                OlingoOperatorType.SEARCH
+        ]
+        result.getStageObjects().size() == 3
+        ((Document) result.getStageObjects()[0]).containsKey('$match')
+        ((Document) result.getStageObjects()[1]).containsKey('$lookup')
+        ((Document) result.getStageObjects()[2]).containsKey('$match')
+    }
+
+    def "should throw UnsupportedOperationException when \$apply=search(...) is parsed without search delegate"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm6_filter_main.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("examples2", "\$apply=search(database)", null, null)
+        def parser = new ODataApplyToMongoAggregationPipelineParser()
+
+        when:
+        parser.parse(uriInfo.getApplyOption(), DefaultEdmMongoContextFacade.builder().build())
+
+        then:
+        thrown(UnsupportedOperationException)
+    }
+
+    def "should throw IllegalArgumentException when \$apply=filter(...)/search(...) is parsed without lookup search parser"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm6_filter_main.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("examples2", "\$apply=filter(contains(plainString,'search'))/search(database)", null, null)
+        def factory = new SearchDocumentForQueryStringFactory() {
+            @Override
+            Bson build(SearchExpression searchExpression, SearchDocumentForQueryStringFactory.QueryStringParsingResult queryStringParsingResult, ODataSearchToMongoAtlasSearchOptions options) {
+                return new Document("index", "atlas_search_index")
+                        .append("queryString", new Document("query", queryStringParsingResult.getQuery()).append("defaultPath", "plainString"))
+            }
+        }
+        def parser = new ODataApplyToMongoAggregationPipelineParser(
+                new ODataApplyToMongoAtlasSearchPipelineParser(new ODataSearchToMongoAtlasSearchParser(factory))
+        )
+
+        when:
+        parser.parse(uriInfo.getApplyOption(), DefaultEdmMongoContextFacade.builder().build())
+
+        then:
+        thrown(IllegalArgumentException)
     }
 
     @Unroll
