@@ -388,13 +388,15 @@ According to the [OData Version 4.01 Part 1: Protocol](https://docs.oasis-open.o
 9. *(Server-driven paging, if applied by the service.)*
 10. **`$expand`** — Expands related entities (`$lookup` / `$graphLookup`). Nested query options inside `$expand` follow the same logical evaluation order (`$apply`, `$search`, `$filter`, `$orderby`, `$skip`, `$top`, nested `$expand`, `$select`).
 11. **`$select`** — Projects the requested subset of properties (`$project`).
-12. **`$format`** — Selects the response media type (handled at the OData service/serialization layer).
+12. **`$format`** — Selects the response media type (handled at the OData service/serialization layer; **not supported yet** by `jamolingo`).
 
 When `$filter`, `$orderby`, or `$apply` reference navigation properties, prepend the `$lookup` stages built with `UsedNavigationPropertyLookupStagesBuilder` before those operator stages, and append `UsedNavigationPropertyUnsetStagesBuilder` stages afterward for temporary lookups not requested via `$expand`.
 
 ### Default URL Parser (`UrlParser`)
 
-The `UrlParser` class (`com.github.starnowski.jamolingo.core.operators.url.UrlParser`) orchestrates all OData system query options from an Apache Olingo `UriInfo` in the OData v4.01 processing order listed above (`$apply`, `$search`, `$filter`, `$count`, `$orderby`, `$skip`, `$top`, `$expand`, `$select`, `$format`).
+The `UrlParser` class (`com.github.starnowski.jamolingo.core.operators.url.UrlParser`) orchestrates supported OData system query options from an Apache Olingo `UriInfo` in the OData v4.01 processing order listed above (`$apply`, `$search`, `$filter`, `$count`, `$orderby`, `$skip`, `$top`, `$expand`, `$select`).
+
+> **Note:** The `$format` query parameter is not supported yet and is currently ignored by `UrlParser`.
 
 **Supported Execution Modes (`UrlParserMode`):**
 - **`LIST`** (`OlingoOperatorType.URL_LIST`): Generates the aggregation pipeline returning collection documents (`$apply` -> `$search` -> `$filter` -> `$orderby` -> `$skip` -> `$top` -> `$expand` -> `$select`).

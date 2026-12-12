@@ -64,10 +64,11 @@ import org.bson.Document;
 import org.bson.conversions.Bson;
 
 /**
- * Default parser that processes all OData system query parameters from a {@link UriInfo} in the
- * logical evaluation order defined by the OData v4.01 Protocol and OData Extension for Data
+ * Default parser that processes supported OData system query parameters from a {@link UriInfo} in
+ * the logical evaluation order defined by the OData v4.01 Protocol and OData Extension for Data
  * Aggregation v4.0: $apply (including compute), $search, $filter, $count, $orderby, $skip, $top,
- * $expand, $select, and $format.
+ * $expand, and $select. Note: the $format query parameter is not supported yet and is currently
+ * ignored.
  */
 public class UrlParser {
 
@@ -515,7 +516,7 @@ public class UrlParser {
       results.add(selectResult);
     }
 
-    // 10. $format produces no MongoDB pipeline stage (handled at serialization layer)
+    // Note: $format is not supported yet and is currently ignored
     return results;
   }
 
