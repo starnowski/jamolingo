@@ -38,6 +38,7 @@ import com.github.starnowski.jamolingo.core.operators.skip.OdataSkipToMongoSkipP
 import com.github.starnowski.jamolingo.core.operators.skip.SkipOperatorResult;
 import com.github.starnowski.jamolingo.core.operators.top.OdataTopToMongoLimitParser;
 import com.github.starnowski.jamolingo.core.operators.top.TopOperatorResult;
+import com.github.starnowski.jamolingo.core.utils.DefaultNavigationPropertyLookupContext;
 import com.github.starnowski.jamolingo.core.utils.NavigationPropertyLookupContext;
 import com.github.starnowski.jamolingo.core.utils.UsedNavigationPropertyLookupStagesBuilder;
 import com.github.starnowski.jamolingo.core.utils.UsedNavigationPropertyUnsetStagesBuilder;
@@ -204,6 +205,18 @@ public class UrlParser {
             ? effectiveContext.getEdmMongoContextFacade()
             : DefaultEdmMongoContextFacade.builder().build();
 
+    AutoNavigationLookupsStageBuilderConfig effectiveAutoNavConfig =
+        effectiveContext.getAutoNavigationLookupsStageBuilderConfig() != null
+            ? effectiveContext.getAutoNavigationLookupsStageBuilderConfig()
+            : DefaultAutoNavigationLookupsStageBuilderConfig.builder().build();
+
+    NavigationPropertyLookupContext effectiveNavLookupContext =
+        effectiveContext.getNavigationPropertyLookupContext() != null
+            ? effectiveContext.getNavigationPropertyLookupContext()
+            : DefaultNavigationPropertyLookupContext.builder()
+                .withRootEdmMongoContextFacade(edmMongoContextFacade)
+                .build();
+
     boolean needsList =
         modes.contains(UrlParserMode.LIST) || modes.contains(UrlParserMode.LIST_COUNT);
     boolean needsCount =
@@ -217,6 +230,8 @@ public class UrlParser {
             uriInfo,
             effectiveContext,
             edmMongoContextFacade,
+            effectiveAutoNavConfig,
+            effectiveNavLookupContext,
             lookedUpNavEdmPaths,
             temporaryLookedUpNavProps);
 
@@ -229,6 +244,8 @@ public class UrlParser {
                 uriInfo,
                 effectiveContext,
                 edmMongoContextFacade,
+                effectiveAutoNavConfig,
+                effectiveNavLookupContext,
                 lookedUpNavEdmPaths,
                 temporaryLookedUpNavProps)
             : Collections.emptyList();
@@ -260,11 +277,12 @@ public class UrlParser {
       UriInfo uriInfo,
       UrlParserContext context,
       EdmMongoContextFacade edmMongoContextFacade,
+      AutoNavigationLookupsStageBuilderConfig autoNavConfig,
+      NavigationPropertyLookupContext navLookupContext,
       Set<String> lookedUpNavEdmPaths,
       Map<String, UsedNavigationProperty> temporaryLookedUpNavProps)
       throws ODataApplicationException, ExpressionVisitException {
     List<OlingoOperatorResult> results = new ArrayList<>();
-    NavigationPropertyLookupContext navLookupContext = context.getNavigationPropertyLookupContext();
 
     // 1. $apply (including compute(...))
     ApplyOption applyOption = uriInfo.getApplyOption();
@@ -276,12 +294,14 @@ public class UrlParser {
           new ODataApplyToMongoAggregationPipelineParser(applySearchParser, expandParser);
       ApplyOperatorResult applyResult = applyParser.parse(applyOption, edmMongoContextFacade);
       if (hasStages(applyResult)) {
-        addNavigationLookupsIfNeeded(
-            results,
-            applyResult.getUsedNavigationProperties(),
-            navLookupContext,
-            lookedUpNavEdmPaths,
-            temporaryLookedUpNavProps);
+        if (autoNavConfig.isApply()) {
+          addNavigationLookupsIfNeeded(
+              results,
+              applyResult.getUsedNavigationProperties(),
+              navLookupContext,
+              lookedUpNavEdmPaths,
+              temporaryLookedUpNavProps);
+        }
         results.add(applyResult);
       }
     }
@@ -306,12 +326,14 @@ public class UrlParser {
       FilterOperatorResult filterResult =
           filterParser.parse(uriInfo.getFilterOption(), edmMongoContextFacade, filterContext);
       if (hasStages(filterResult)) {
-        addNavigationLookupsIfNeeded(
-            results,
-            filterResult.getUsedNavigationProperties(),
-            navLookupContext,
-            lookedUpNavEdmPaths,
-            temporaryLookedUpNavProps);
+        if (autoNavConfig.isFilter()) {
+          addNavigationLookupsIfNeeded(
+              results,
+              filterResult.getUsedNavigationProperties(),
+              navLookupContext,
+              lookedUpNavEdmPaths,
+              temporaryLookedUpNavProps);
+        }
         results.add(filterResult);
       }
     }
@@ -379,11 +401,12 @@ public class UrlParser {
       UriInfo uriInfo,
       UrlParserContext context,
       EdmMongoContextFacade edmMongoContextFacade,
+      AutoNavigationLookupsStageBuilderConfig autoNavConfig,
+      NavigationPropertyLookupContext navLookupContext,
       Set<String> lookedUpNavEdmPaths,
       Map<String, UsedNavigationProperty> temporaryLookedUpNavProps)
       throws ODataApplicationException, ExpressionVisitException {
     List<OlingoOperatorResult> results = new ArrayList<>();
-    NavigationPropertyLookupContext navLookupContext = context.getNavigationPropertyLookupContext();
 
     // 5. $orderby
     OrderByOption orderByOption = uriInfo.getOrderByOption();
@@ -400,12 +423,14 @@ public class UrlParser {
       OrderByOperatorResult orderByResult =
           orderByParser.parse(orderByOption, edmMongoContextFacade, effectiveOrderByContext);
       if (hasStages(orderByResult)) {
-        addNavigationLookupsIfNeeded(
-            results,
-            orderByResult.getUsedNavigationProperties(),
-            navLookupContext,
-            lookedUpNavEdmPaths,
-            temporaryLookedUpNavProps);
+        if (autoNavConfig.isOrder()) {
+          addNavigationLookupsIfNeeded(
+              results,
+              orderByResult.getUsedNavigationProperties(),
+              navLookupContext,
+              lookedUpNavEdmPaths,
+              temporaryLookedUpNavProps);
+        }
         results.add(orderByResult);
       }
     }
@@ -459,6 +484,7 @@ public class UrlParser {
             expandedEdmPaths.add(normalizeEdmPath(entry.getKey()));
           }
         }
+        lookedUpNavEdmPaths.addAll(expandedEdmPaths);
       }
     }
 
@@ -480,7 +506,7 @@ public class UrlParser {
           }
         }
       }
-      if (hasStages(selectResult)) {
+      if (hasStages(selectResult) && autoNavConfig.isSelect()) {
         addNavigationLookupsIfNeeded(
             results,
             selectResult.getUsedNavigationProperties(),
