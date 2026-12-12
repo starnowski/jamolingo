@@ -1,8 +1,14 @@
 package com.github.starnowski.jamolingo.compat.driver.operators.filter;
 
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType;
 import com.github.starnowski.jamolingo.core.operators.filter.FilterOperatorQueryObjectResult;
 import com.github.starnowski.jamolingo.core.operators.filter.FilterOperatorResult;
 import com.github.starnowski.jamolingo.core.operators.filter.ODataFilterToMongoMatchParser;
+import com.github.starnowski.jamolingo.core.operators.url.DefaultUrlParserContext;
+import com.github.starnowski.jamolingo.core.operators.url.UrlParser;
+import com.github.starnowski.jamolingo.core.operators.url.UrlParserContext;
+import com.github.starnowski.jamolingo.core.operators.url.UrlParserMode;
+import com.github.starnowski.jamolingo.core.operators.url.UrlResult;
 import com.github.starnowski.jamolingo.perf.ExplainAnalyzeResult;
 import com.github.starnowski.jamolingo.perf.ExplainAnalyzeResultFactory;
 import com.mongodb.client.MongoClient;
@@ -61,6 +67,45 @@ public abstract class AbstractFilterOperatorTest extends AbstractBaseFilterOpera
             .collect(Collectors.toSet());
     Assertions.assertEquals(expectedPlainStrings, actual);
     logTestsObject(filter, pipeline);
+  }
+
+  protected void shouldReturnExpectedDocumentsBasedOnFilterOperatorUsingUrlParser(
+      String filter, Set<String> expectedPlainStrings)
+      throws UriValidationException,
+          UriParserException,
+          XMLStreamException,
+          ExpressionVisitException,
+          ODataApplicationException {
+    // GIVEN
+    MongoDatabase database = mongoClient.getDatabase("testdb");
+    MongoCollection<Document> collection = database.getCollection("Items");
+    Edm edm = loadEmdProvider("edm/edm6_filter_main.xml");
+    UriInfo uriInfo =
+        new Parser(edm, OData.newInstance()).parseUri("examples2", "$filter=" + filter, null, null);
+    UrlParserContext context =
+        DefaultUrlParserContext.builder().addMode(UrlParserMode.LIST).build();
+    UrlParser tested = new UrlParser();
+
+    // WHEN
+    List<UrlResult> urlResults = tested.parse(uriInfo, context);
+    Assertions.assertEquals(1, urlResults.size());
+    UrlResult result = urlResults.get(0);
+    Assertions.assertEquals(OlingoOperatorType.URL_LIST, result.getOperatorType());
+    Assertions.assertFalse(result.getNestedOperatorResults().isEmpty());
+    List<Bson> pipeline = new ArrayList<>(result.getStageObjects());
+    System.out.println(new Document("pipeline", pipeline).toJson());
+    List<Document> results = new ArrayList<>();
+    collection.aggregate(pipeline).into(results);
+
+    // THEN
+    Assertions.assertEquals(expectedPlainStrings.size(), results.size());
+    Set<String> actual =
+        results.stream()
+            .map(d -> d.get("plainString"))
+            .filter(Objects::nonNull)
+            .map(s -> (String) s)
+            .collect(Collectors.toSet());
+    Assertions.assertEquals(expectedPlainStrings, actual);
   }
 
   protected void shouldUsedExpectedIndexesBasedOnFilterOperator(String filter, String expectedIndex)
