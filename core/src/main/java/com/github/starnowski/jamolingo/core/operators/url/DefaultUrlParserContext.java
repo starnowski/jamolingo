@@ -34,9 +34,10 @@ public class DefaultUrlParserContext implements UrlParserContext {
   private final ODataSearchToMongoAtlasSearchOptions searchOptions;
   private final ApplySearchToMongoPipelineParser applySearchToMongoPipelineParser;
   private final NavigationPropertyLookupContext navigationPropertyLookupContext;
+  private final AutoNavigationLookupsStageBuilderConfig autoNavigationLookupsStageBuilderConfig;
 
   /**
-   * Constructs a new DefaultUrlParserContext.
+   * Constructs a new DefaultUrlParserContext with automatic navigation lookups disabled by default.
    *
    * @param modes the ordered collection of execution modes (defaults to LIST if null or empty)
    * @param edmMongoContextFacade the EDM-to-MongoDB context facade
@@ -67,6 +68,57 @@ public class DefaultUrlParserContext implements UrlParserContext {
       ODataSearchToMongoAtlasSearchOptions searchOptions,
       ApplySearchToMongoPipelineParser applySearchToMongoPipelineParser,
       NavigationPropertyLookupContext navigationPropertyLookupContext) {
+    this(
+        modes,
+        edmMongoContextFacade,
+        countFieldName,
+        filterVisitorCommonContext,
+        orderByParserContext,
+        selectParserContext,
+        expandParserContext,
+        searchParser,
+        lookupSearchParser,
+        searchOptions,
+        applySearchToMongoPipelineParser,
+        navigationPropertyLookupContext,
+        null);
+  }
+
+  /**
+   * Constructs a new DefaultUrlParserContext.
+   *
+   * @param modes the ordered collection of execution modes (defaults to LIST if null or empty)
+   * @param edmMongoContextFacade the EDM-to-MongoDB context facade
+   * @param countFieldName the count field name (defaults to "count" if null or empty)
+   * @param filterVisitorCommonContext the optional common context for $filter
+   * @param orderByParserContext the optional context for $orderby
+   * @param selectParserContext the optional context for $select
+   * @param expandParserContext the optional context for $expand
+   * @param searchParser the optional primary search parser
+   * @param lookupSearchParser the optional lookup search parser
+   * @param searchOptions the optional Atlas Search options
+   * @param applySearchToMongoPipelineParser the optional search parser for $apply search(...)
+   * @param navigationPropertyLookupContext the optional navigation property lookup context
+   * @param autoNavigationLookupsStageBuilderConfig the optional configuration for automatic
+   *     navigation property lookup stage building (defaults to all flags false if null)
+   * @throws IllegalArgumentException if modes contains a null element
+   */
+  public DefaultUrlParserContext(
+      Collection<UrlParserMode> modes,
+      EdmMongoContextFacade edmMongoContextFacade,
+      String countFieldName,
+      MongoFilterVisitorCommonContext filterVisitorCommonContext,
+      OdataOrderByToMongoSortParserContext orderByParserContext,
+      OdataSelectToMongoProjectParserContext selectParserContext,
+      ExpandParserContext expandParserContext,
+      ODataSearchToMongoTextSearchParser<
+              ODataSearchToMongoAtlasSearchOptions, ? extends SearchOperatorResult>
+          searchParser,
+      ODataSearchToMongoAtlasSearchLookupParser lookupSearchParser,
+      ODataSearchToMongoAtlasSearchOptions searchOptions,
+      ApplySearchToMongoPipelineParser applySearchToMongoPipelineParser,
+      NavigationPropertyLookupContext navigationPropertyLookupContext,
+      AutoNavigationLookupsStageBuilderConfig autoNavigationLookupsStageBuilderConfig) {
     this.modes = copyModes(modes);
     this.edmMongoContextFacade = edmMongoContextFacade;
     this.countFieldName =
@@ -82,6 +134,10 @@ public class DefaultUrlParserContext implements UrlParserContext {
     this.searchOptions = searchOptions;
     this.applySearchToMongoPipelineParser = applySearchToMongoPipelineParser;
     this.navigationPropertyLookupContext = navigationPropertyLookupContext;
+    this.autoNavigationLookupsStageBuilderConfig =
+        autoNavigationLookupsStageBuilderConfig != null
+            ? autoNavigationLookupsStageBuilderConfig
+            : DefaultAutoNavigationLookupsStageBuilderConfig.builder().build();
   }
 
   private static Set<UrlParserMode> copyModes(Collection<UrlParserMode> modes) {
@@ -161,6 +217,11 @@ public class DefaultUrlParserContext implements UrlParserContext {
   }
 
   @Override
+  public AutoNavigationLookupsStageBuilderConfig getAutoNavigationLookupsStageBuilderConfig() {
+    return autoNavigationLookupsStageBuilderConfig;
+  }
+
+  @Override
   public boolean equals(Object o) {
     if (this == o) return true;
     if (o == null || getClass() != o.getClass()) return false;
@@ -176,7 +237,9 @@ public class DefaultUrlParserContext implements UrlParserContext {
         && Objects.equals(lookupSearchParser, that.lookupSearchParser)
         && Objects.equals(searchOptions, that.searchOptions)
         && Objects.equals(applySearchToMongoPipelineParser, that.applySearchToMongoPipelineParser)
-        && Objects.equals(navigationPropertyLookupContext, that.navigationPropertyLookupContext);
+        && Objects.equals(navigationPropertyLookupContext, that.navigationPropertyLookupContext)
+        && Objects.equals(
+            autoNavigationLookupsStageBuilderConfig, that.autoNavigationLookupsStageBuilderConfig);
   }
 
   @Override
@@ -193,7 +256,8 @@ public class DefaultUrlParserContext implements UrlParserContext {
         lookupSearchParser,
         searchOptions,
         applySearchToMongoPipelineParser,
-        navigationPropertyLookupContext);
+        navigationPropertyLookupContext,
+        autoNavigationLookupsStageBuilderConfig);
   }
 
   @Override
@@ -224,6 +288,8 @@ public class DefaultUrlParserContext implements UrlParserContext {
         + applySearchToMongoPipelineParser
         + ", navigationPropertyLookupContext="
         + navigationPropertyLookupContext
+        + ", autoNavigationLookupsStageBuilderConfig="
+        + autoNavigationLookupsStageBuilderConfig
         + '}';
   }
 
@@ -253,6 +319,8 @@ public class DefaultUrlParserContext implements UrlParserContext {
     private ODataSearchToMongoAtlasSearchOptions searchOptions;
     private ApplySearchToMongoPipelineParser applySearchToMongoPipelineParser;
     private NavigationPropertyLookupContext navigationPropertyLookupContext;
+    private AutoNavigationLookupsStageBuilderConfig autoNavigationLookupsStageBuilderConfig =
+        DefaultAutoNavigationLookupsStageBuilderConfig.builder().build();
 
     /** Creates a new Builder instance. */
     public Builder() {}
@@ -279,6 +347,8 @@ public class DefaultUrlParserContext implements UrlParserContext {
           defaultUrlParserContext.applySearchToMongoPipelineParser;
       this.navigationPropertyLookupContext =
           defaultUrlParserContext.navigationPropertyLookupContext;
+      this.autoNavigationLookupsStageBuilderConfig =
+          defaultUrlParserContext.autoNavigationLookupsStageBuilderConfig;
       return this;
     }
 
@@ -452,6 +522,19 @@ public class DefaultUrlParserContext implements UrlParserContext {
     }
 
     /**
+     * Sets the configuration controlling automatic navigation property lookup stage building.
+     *
+     * @param autoNavigationLookupsStageBuilderConfig the auto navigation lookups stage builder
+     *     configuration
+     * @return this builder
+     */
+    public Builder withAutoNavigationLookupsStageBuilderConfig(
+        AutoNavigationLookupsStageBuilderConfig autoNavigationLookupsStageBuilderConfig) {
+      this.autoNavigationLookupsStageBuilderConfig = autoNavigationLookupsStageBuilderConfig;
+      return this;
+    }
+
+    /**
      * Builds a new DefaultUrlParserContext instance.
      *
      * @return the created DefaultUrlParserContext
@@ -469,7 +552,8 @@ public class DefaultUrlParserContext implements UrlParserContext {
           lookupSearchParser,
           searchOptions,
           applySearchToMongoPipelineParser,
-          navigationPropertyLookupContext);
+          navigationPropertyLookupContext,
+          autoNavigationLookupsStageBuilderConfig);
     }
   }
 }

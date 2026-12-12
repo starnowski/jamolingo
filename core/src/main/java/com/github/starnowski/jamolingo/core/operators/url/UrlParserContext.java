@@ -134,4 +134,15 @@ public interface UrlParserContext {
   default NavigationPropertyLookupContext getNavigationPropertyLookupContext() {
     return null;
   }
+
+  /**
+   * Returns the configuration controlling whether automatic navigation property lookup stages are
+   * built for $select, $filter, $orderby, and $apply. Defaults to a configuration with all flags
+   * disabled (false).
+   *
+   * @return the automatic navigation lookups stage builder configuration
+   */
+  default AutoNavigationLookupsStageBuilderConfig getAutoNavigationLookupsStageBuilderConfig() {
+    return DefaultAutoNavigationLookupsStageBuilderConfig.builder().build();
+  }
 }
