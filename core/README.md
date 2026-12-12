@@ -392,6 +392,51 @@ According to the [OData Version 4.01 Part 1: Protocol](https://docs.oasis-open.o
 
 When `$filter`, `$orderby`, or `$apply` reference navigation properties, prepend the `$lookup` stages built with `UsedNavigationPropertyLookupStagesBuilder` before those operator stages, and append `UsedNavigationPropertyUnsetStagesBuilder` stages afterward for temporary lookups not requested via `$expand`.
 
+### Default URL Parser (`UrlParser`)
+
+The `UrlParser` class (`com.github.starnowski.jamolingo.core.operators.url.UrlParser`) orchestrates all OData system query options from an Apache Olingo `UriInfo` in the OData v4.01 processing order listed above (`$apply`, `$search`, `$filter`, `$count`, `$orderby`, `$skip`, `$top`, `$expand`, `$select`, `$format`).
+
+**Supported Execution Modes (`UrlParserMode`):**
+- **`LIST`** (`OlingoOperatorType.URL_LIST`): Generates the aggregation pipeline returning collection documents (`$apply` -> `$search` -> `$filter` -> `$orderby` -> `$skip` -> `$top` -> `$expand` -> `$select`).
+- **`COUNT`** (`OlingoOperatorType.URL_COUNT`): Generates the aggregation pipeline returning the total count of matching documents (`$apply` -> `$search` -> `$filter` -> `$count`), ignoring pagination and projection options.
+- **`LIST_COUNT`** (`OlingoOperatorType.URL_LIST_COUNT`): Generates a single aggregation pipeline with pre-pagination stages (`$apply`, `$search`, `$filter`) followed by a `$facet` stage with two branches (`count` and `list`). The resulting `UrlResult` exposes `getFacetOperatorResults()` keyed by `UrlResult.FACET_COUNT_KEY` (`"count"`) and `UrlResult.FACET_LIST_KEY` (`"list"`).
+
+**Key Details:**
+- `UrlResult` implements `OlingoOperatorResult` and populates `getNestedOperatorResults()` with the ordered operator results that contributed stages.
+- `UrlParserContext` (`DefaultUrlParserContext`) accepts one or more modes via `addMode(UrlParserMode...)` (defaulting to `UrlParserMode.LIST`), optional `EdmMongoContextFacade`, custom `countFieldName` (default `"count"`), optional per-operator contexts/parsers (`MongoFilterVisitorCommonContext`, `OdataOrderByToMongoSortParserContext`, `OdataSelectToMongoProjectParserContext`, `ExpandParserContext`, Atlas/lookup search parsers & options, `ApplySearchToMongoPipelineParser`), and optional `NavigationPropertyLookupContext`.
+- When `$search` follows earlier stages (such as `$apply`), `UrlParser` automatically delegates to the configured `ODataSearchToMongoAtlasSearchLookupParser`.
+- When both `$expand` and `$select` (non-wildcard) are present, expanded root fields are preserved in the `$project` stage.
+
+**Usage:**
+
+```java
+import com.github.starnowski.jamolingo.core.operators.url.DefaultUrlParserContext;
+import com.github.starnowski.jamolingo.core.operators.url.UrlParser;
+import com.github.starnowski.jamolingo.core.operators.url.UrlParserContext;
+import com.github.starnowski.jamolingo.core.operators.url.UrlParserMode;
+import com.github.starnowski.jamolingo.core.operators.url.UrlResult;
+import java.util.List;
+import org.apache.olingo.server.api.uri.UriInfo;
+import org.bson.conversions.Bson;
+
+// 1. Initialize the parser and context (supports one or multiple modes)
+UrlParser parser = new UrlParser();
+UrlParserContext context = DefaultUrlParserContext.builder()
+    .addMode(UrlParserMode.LIST, UrlParserMode.COUNT)
+    .build();
+
+// 2. Parse UriInfo
+List<UrlResult> results = parser.parse(uriInfo, context);
+
+// 3. Extract MongoDB aggregation pipelines per mode
+List<Bson> listPipeline = results.get(0).getStageObjects();   // OlingoOperatorType.URL_LIST
+List<Bson> countPipeline = results.get(1).getStageObjects();  // OlingoOperatorType.URL_COUNT
+
+// Or run a single $facet pipeline returning both count and list:
+UrlResult facetResult = parser.parse(uriInfo, UrlParserMode.LIST_COUNT);
+List<Bson> facetPipeline = facetResult.getStageObjects();     // OlingoOperatorType.URL_LIST_COUNT
+```
+
 ### Navigation Properties, Lookup Stages Builder, and Unset Stages Builder
 
 Operators that can reference OData navigation properties (`$filter`, `$orderby`, `$select`, `$expand`, and `$apply`) expose metadata about all traversed navigation property hops via `OlingoOperatorResult.getUsedNavigationProperties()`, which returns a list of `UsedNavigationProperty` instances.

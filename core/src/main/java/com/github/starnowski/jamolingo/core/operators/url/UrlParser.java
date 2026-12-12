@@ -759,7 +759,7 @@ public class UrlParser {
       if (result == null) {
         continue;
       }
-      //TODO Check if this is correct strategy, specially with the $apply
+      // TODO Check if this is correct strategy, specially with the $apply
       if (result.getUsedMongoDocumentProperties() != null) {
         usedProperties.addAll(result.getUsedMongoDocumentProperties());
       }
