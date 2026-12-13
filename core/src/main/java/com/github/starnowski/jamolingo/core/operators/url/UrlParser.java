@@ -531,6 +531,7 @@ public class UrlParser {
         if (!unsetStages.isEmpty()) {
           results.add(
               DefaultUrlResult.builder()
+                  // TODO Add new OlingoOperatorType like navigation_property_unset
                   .withOperatorType(OlingoOperatorType.URL_LIST)
                   .withStageObjects(unsetStages)
                   .build());
@@ -594,6 +595,7 @@ public class UrlParser {
       if (!lookupStages.isEmpty()) {
         targetResults.add(
             DefaultUrlResult.builder()
+                // TODO Add new OlingoOperatorType like navigation_property_lookup
                 .withOperatorType(OlingoOperatorType.URL_LIST)
                 .withStageObjects(lookupStages)
                 .withUsedNavigationProperties(newProps)
