@@ -1,6 +1,10 @@
 package com.github.starnowski.jamolingo.core.operators.url;
 
 import com.github.starnowski.jamolingo.core.api.EdmMongoContextFacade;
+import com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineEnricher;
+import com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineEnricherPosition;
+import com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineEnrichers;
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType;
 import com.github.starnowski.jamolingo.core.operators.apply.ApplySearchToMongoPipelineParser;
 import com.github.starnowski.jamolingo.core.operators.expand.ExpandParserContext;
 import com.github.starnowski.jamolingo.core.operators.filter.MongoFilterVisitorCommonContext;
@@ -13,7 +17,9 @@ import com.github.starnowski.jamolingo.core.operators.select.OdataSelectToMongoP
 import com.github.starnowski.jamolingo.core.utils.NavigationPropertyLookupContext;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -35,6 +41,12 @@ public class DefaultUrlParserContext implements UrlParserContext {
   private final ApplySearchToMongoPipelineParser applySearchToMongoPipelineParser;
   private final NavigationPropertyLookupContext navigationPropertyLookupContext;
   private final AutoNavigationLookupsStageBuilderConfig autoNavigationLookupsStageBuilderConfig;
+  private final Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+      globalCustomAggregationPipelineEnrichers;
+  private final Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+      rootCustomAggregationPipelineEnrichers;
+  private final Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+      expandCustomAggregationPipelineEnrichers;
 
   /**
    * Constructs a new DefaultUrlParserContext with automatic navigation lookups disabled by default.
@@ -119,6 +131,70 @@ public class DefaultUrlParserContext implements UrlParserContext {
       ApplySearchToMongoPipelineParser applySearchToMongoPipelineParser,
       NavigationPropertyLookupContext navigationPropertyLookupContext,
       AutoNavigationLookupsStageBuilderConfig autoNavigationLookupsStageBuilderConfig) {
+    this(
+        modes,
+        edmMongoContextFacade,
+        countFieldName,
+        filterVisitorCommonContext,
+        orderByParserContext,
+        selectParserContext,
+        expandParserContext,
+        searchParser,
+        lookupSearchParser,
+        searchOptions,
+        applySearchToMongoPipelineParser,
+        navigationPropertyLookupContext,
+        autoNavigationLookupsStageBuilderConfig,
+        Collections.emptyMap(),
+        Collections.emptyMap(),
+        Collections.emptyMap());
+  }
+
+  /**
+   * Constructs a new DefaultUrlParserContext with custom aggregation pipeline enrichers.
+   *
+   * @param modes the ordered collection of execution modes (defaults to LIST if null or empty)
+   * @param edmMongoContextFacade the EDM-to-MongoDB context facade
+   * @param countFieldName the count field name (defaults to "count" if null or empty)
+   * @param filterVisitorCommonContext the optional common context for $filter
+   * @param orderByParserContext the optional context for $orderby
+   * @param selectParserContext the optional context for $select
+   * @param expandParserContext the optional context for $expand
+   * @param searchParser the optional primary search parser
+   * @param lookupSearchParser the optional lookup search parser
+   * @param searchOptions the optional Atlas Search options
+   * @param applySearchToMongoPipelineParser the optional search parser for $apply search(...)
+   * @param navigationPropertyLookupContext the optional navigation property lookup context
+   * @param autoNavigationLookupsStageBuilderConfig the optional configuration for automatic
+   *     navigation property lookup stage building (defaults to all flags false if null)
+   * @param globalCustomAggregationPipelineEnrichers optional global custom enrichers map
+   * @param rootCustomAggregationPipelineEnrichers optional root custom enrichers map
+   * @param expandCustomAggregationPipelineEnrichers optional expand custom enrichers map
+   * @throws IllegalArgumentException if modes contains a null element or any enricher map contains
+   *     a null key
+   */
+  public DefaultUrlParserContext(
+      Collection<UrlParserMode> modes,
+      EdmMongoContextFacade edmMongoContextFacade,
+      String countFieldName,
+      MongoFilterVisitorCommonContext filterVisitorCommonContext,
+      OdataOrderByToMongoSortParserContext orderByParserContext,
+      OdataSelectToMongoProjectParserContext selectParserContext,
+      ExpandParserContext expandParserContext,
+      ODataSearchToMongoTextSearchParser<
+              ODataSearchToMongoAtlasSearchOptions, ? extends SearchOperatorResult>
+          searchParser,
+      ODataSearchToMongoAtlasSearchLookupParser lookupSearchParser,
+      ODataSearchToMongoAtlasSearchOptions searchOptions,
+      ApplySearchToMongoPipelineParser applySearchToMongoPipelineParser,
+      NavigationPropertyLookupContext navigationPropertyLookupContext,
+      AutoNavigationLookupsStageBuilderConfig autoNavigationLookupsStageBuilderConfig,
+      Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+          globalCustomAggregationPipelineEnrichers,
+      Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+          rootCustomAggregationPipelineEnrichers,
+      Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+          expandCustomAggregationPipelineEnrichers) {
     this.modes = copyModes(modes);
     this.edmMongoContextFacade = edmMongoContextFacade;
     this.countFieldName =
@@ -138,6 +214,12 @@ public class DefaultUrlParserContext implements UrlParserContext {
         autoNavigationLookupsStageBuilderConfig != null
             ? autoNavigationLookupsStageBuilderConfig
             : DefaultAutoNavigationLookupsStageBuilderConfig.builder().build();
+    this.globalCustomAggregationPipelineEnrichers =
+        CustomAggregationPipelineEnrichers.copyMap(globalCustomAggregationPipelineEnrichers);
+    this.rootCustomAggregationPipelineEnrichers =
+        CustomAggregationPipelineEnrichers.copyMap(rootCustomAggregationPipelineEnrichers);
+    this.expandCustomAggregationPipelineEnrichers =
+        CustomAggregationPipelineEnrichers.copyMap(expandCustomAggregationPipelineEnrichers);
   }
 
   private static Set<UrlParserMode> copyModes(Collection<UrlParserMode> modes) {
@@ -222,6 +304,24 @@ public class DefaultUrlParserContext implements UrlParserContext {
   }
 
   @Override
+  public Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+      getGlobalCustomAggregationPipelineEnrichers() {
+    return globalCustomAggregationPipelineEnrichers;
+  }
+
+  @Override
+  public Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+      getRootCustomAggregationPipelineEnrichers() {
+    return rootCustomAggregationPipelineEnrichers;
+  }
+
+  @Override
+  public Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+      getExpandCustomAggregationPipelineEnrichers() {
+    return expandCustomAggregationPipelineEnrichers;
+  }
+
+  @Override
   public boolean equals(Object o) {
     if (this == o) return true;
     if (o == null || getClass() != o.getClass()) return false;
@@ -239,7 +339,14 @@ public class DefaultUrlParserContext implements UrlParserContext {
         && Objects.equals(applySearchToMongoPipelineParser, that.applySearchToMongoPipelineParser)
         && Objects.equals(navigationPropertyLookupContext, that.navigationPropertyLookupContext)
         && Objects.equals(
-            autoNavigationLookupsStageBuilderConfig, that.autoNavigationLookupsStageBuilderConfig);
+            autoNavigationLookupsStageBuilderConfig, that.autoNavigationLookupsStageBuilderConfig)
+        && Objects.equals(
+            globalCustomAggregationPipelineEnrichers, that.globalCustomAggregationPipelineEnrichers)
+        && Objects.equals(
+            rootCustomAggregationPipelineEnrichers, that.rootCustomAggregationPipelineEnrichers)
+        && Objects.equals(
+            expandCustomAggregationPipelineEnrichers,
+            that.expandCustomAggregationPipelineEnrichers);
   }
 
   @Override
@@ -257,7 +364,10 @@ public class DefaultUrlParserContext implements UrlParserContext {
         searchOptions,
         applySearchToMongoPipelineParser,
         navigationPropertyLookupContext,
-        autoNavigationLookupsStageBuilderConfig);
+        autoNavigationLookupsStageBuilderConfig,
+        globalCustomAggregationPipelineEnrichers,
+        rootCustomAggregationPipelineEnrichers,
+        expandCustomAggregationPipelineEnrichers);
   }
 
   @Override
@@ -290,6 +400,12 @@ public class DefaultUrlParserContext implements UrlParserContext {
         + navigationPropertyLookupContext
         + ", autoNavigationLookupsStageBuilderConfig="
         + autoNavigationLookupsStageBuilderConfig
+        + ", globalCustomAggregationPipelineEnrichers="
+        + globalCustomAggregationPipelineEnrichers
+        + ", rootCustomAggregationPipelineEnrichers="
+        + rootCustomAggregationPipelineEnrichers
+        + ", expandCustomAggregationPipelineEnrichers="
+        + expandCustomAggregationPipelineEnrichers
         + '}';
   }
 
@@ -321,6 +437,12 @@ public class DefaultUrlParserContext implements UrlParserContext {
     private NavigationPropertyLookupContext navigationPropertyLookupContext;
     private AutoNavigationLookupsStageBuilderConfig autoNavigationLookupsStageBuilderConfig =
         DefaultAutoNavigationLookupsStageBuilderConfig.builder().build();
+    private final Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+        globalCustomAggregationPipelineEnrichers = new LinkedHashMap<>();
+    private final Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+        rootCustomAggregationPipelineEnrichers = new LinkedHashMap<>();
+    private final Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+        expandCustomAggregationPipelineEnrichers = new LinkedHashMap<>();
 
     /** Creates a new Builder instance. */
     public Builder() {}
@@ -349,6 +471,15 @@ public class DefaultUrlParserContext implements UrlParserContext {
           defaultUrlParserContext.navigationPropertyLookupContext;
       this.autoNavigationLookupsStageBuilderConfig =
           defaultUrlParserContext.autoNavigationLookupsStageBuilderConfig;
+      this.globalCustomAggregationPipelineEnrichers.clear();
+      this.globalCustomAggregationPipelineEnrichers.putAll(
+          defaultUrlParserContext.globalCustomAggregationPipelineEnrichers);
+      this.rootCustomAggregationPipelineEnrichers.clear();
+      this.rootCustomAggregationPipelineEnrichers.putAll(
+          defaultUrlParserContext.rootCustomAggregationPipelineEnrichers);
+      this.expandCustomAggregationPipelineEnrichers.clear();
+      this.expandCustomAggregationPipelineEnrichers.putAll(
+          defaultUrlParserContext.expandCustomAggregationPipelineEnrichers);
       return this;
     }
 
@@ -535,6 +666,266 @@ public class DefaultUrlParserContext implements UrlParserContext {
     }
 
     /**
+     * Replaces the global custom aggregation pipeline enrichers map.
+     *
+     * @param enrichers the map of operator types to enrichers (may be null to clear)
+     * @return this builder
+     * @throws IllegalArgumentException if the map contains a null key
+     */
+    public Builder withGlobalCustomAggregationPipelineEnrichers(
+        Map<OlingoOperatorType, CustomAggregationPipelineEnrichers> enrichers) {
+      Map<OlingoOperatorType, CustomAggregationPipelineEnrichers> validated =
+          CustomAggregationPipelineEnrichers.copyMap(enrichers);
+      this.globalCustomAggregationPipelineEnrichers.clear();
+      this.globalCustomAggregationPipelineEnrichers.putAll(validated);
+      return this;
+    }
+
+    /**
+     * Replaces the root custom aggregation pipeline enrichers map.
+     *
+     * @param enrichers the map of operator types to enrichers (may be null to clear)
+     * @return this builder
+     * @throws IllegalArgumentException if the map contains a null key
+     */
+    public Builder withRootCustomAggregationPipelineEnrichers(
+        Map<OlingoOperatorType, CustomAggregationPipelineEnrichers> enrichers) {
+      Map<OlingoOperatorType, CustomAggregationPipelineEnrichers> validated =
+          CustomAggregationPipelineEnrichers.copyMap(enrichers);
+      this.rootCustomAggregationPipelineEnrichers.clear();
+      this.rootCustomAggregationPipelineEnrichers.putAll(validated);
+      return this;
+    }
+
+    /**
+     * Replaces the expand custom aggregation pipeline enrichers map.
+     *
+     * @param enrichers the map of operator types to enrichers (may be null to clear)
+     * @return this builder
+     * @throws IllegalArgumentException if the map contains a null key
+     */
+    public Builder withExpandCustomAggregationPipelineEnrichers(
+        Map<OlingoOperatorType, CustomAggregationPipelineEnrichers> enrichers) {
+      Map<OlingoOperatorType, CustomAggregationPipelineEnrichers> validated =
+          CustomAggregationPipelineEnrichers.copyMap(enrichers);
+      this.expandCustomAggregationPipelineEnrichers.clear();
+      this.expandCustomAggregationPipelineEnrichers.putAll(validated);
+      return this;
+    }
+
+    /**
+     * Registers a global custom aggregation pipeline enricher to execute after the specified
+     * operator type.
+     *
+     * @param type the target operator type
+     * @param enricher the custom enricher
+     * @return this builder
+     * @throws IllegalArgumentException if type or enricher is null
+     */
+    public Builder addGlobalCustomAggregationPipelineEnricher(
+        OlingoOperatorType type, CustomAggregationPipelineEnricher enricher) {
+      return addGlobalCustomAggregationPipelineEnricher(
+          type, CustomAggregationPipelineEnricherPosition.AFTER, enricher);
+    }
+
+    /**
+     * Registers a global custom aggregation pipeline enricher at the specified position for the
+     * target operator type.
+     *
+     * @param type the target operator type
+     * @param position the execution position relative to the operator
+     * @param enricher the custom enricher
+     * @return this builder
+     * @throws IllegalArgumentException if type, position, or enricher is null
+     */
+    public Builder addGlobalCustomAggregationPipelineEnricher(
+        OlingoOperatorType type,
+        CustomAggregationPipelineEnricherPosition position,
+        CustomAggregationPipelineEnricher enricher) {
+      addEnricher(this.globalCustomAggregationPipelineEnrichers, type, position, enricher);
+      return this;
+    }
+
+    /**
+     * Registers a global custom aggregation pipeline enricher to execute before the specified
+     * operator type.
+     *
+     * @param type the target operator type
+     * @param enricher the custom enricher
+     * @return this builder
+     * @throws IllegalArgumentException if type or enricher is null
+     */
+    public Builder addGlobalCustomAggregationPipelineEnricherBefore(
+        OlingoOperatorType type, CustomAggregationPipelineEnricher enricher) {
+      return addGlobalCustomAggregationPipelineEnricher(
+          type, CustomAggregationPipelineEnricherPosition.BEFORE, enricher);
+    }
+
+    /**
+     * Registers a global custom aggregation pipeline enricher to execute after the specified
+     * operator type.
+     *
+     * @param type the target operator type
+     * @param enricher the custom enricher
+     * @return this builder
+     * @throws IllegalArgumentException if type or enricher is null
+     */
+    public Builder addGlobalCustomAggregationPipelineEnricherAfter(
+        OlingoOperatorType type, CustomAggregationPipelineEnricher enricher) {
+      return addGlobalCustomAggregationPipelineEnricher(
+          type, CustomAggregationPipelineEnricherPosition.AFTER, enricher);
+    }
+
+    /**
+     * Registers a root-scoped custom aggregation pipeline enricher to execute after the specified
+     * operator type.
+     *
+     * @param type the target operator type
+     * @param enricher the custom enricher
+     * @return this builder
+     * @throws IllegalArgumentException if type or enricher is null
+     */
+    public Builder addRootCustomAggregationPipelineEnricher(
+        OlingoOperatorType type, CustomAggregationPipelineEnricher enricher) {
+      return addRootCustomAggregationPipelineEnricher(
+          type, CustomAggregationPipelineEnricherPosition.AFTER, enricher);
+    }
+
+    /**
+     * Registers a root-scoped custom aggregation pipeline enricher at the specified position for
+     * the target operator type.
+     *
+     * @param type the target operator type
+     * @param position the execution position relative to the operator
+     * @param enricher the custom enricher
+     * @return this builder
+     * @throws IllegalArgumentException if type, position, or enricher is null
+     */
+    public Builder addRootCustomAggregationPipelineEnricher(
+        OlingoOperatorType type,
+        CustomAggregationPipelineEnricherPosition position,
+        CustomAggregationPipelineEnricher enricher) {
+      addEnricher(this.rootCustomAggregationPipelineEnrichers, type, position, enricher);
+      return this;
+    }
+
+    /**
+     * Registers a root-scoped custom aggregation pipeline enricher to execute before the specified
+     * operator type.
+     *
+     * @param type the target operator type
+     * @param enricher the custom enricher
+     * @return this builder
+     * @throws IllegalArgumentException if type or enricher is null
+     */
+    public Builder addRootCustomAggregationPipelineEnricherBefore(
+        OlingoOperatorType type, CustomAggregationPipelineEnricher enricher) {
+      return addRootCustomAggregationPipelineEnricher(
+          type, CustomAggregationPipelineEnricherPosition.BEFORE, enricher);
+    }
+
+    /**
+     * Registers a root-scoped custom aggregation pipeline enricher to execute after the specified
+     * operator type.
+     *
+     * @param type the target operator type
+     * @param enricher the custom enricher
+     * @return this builder
+     * @throws IllegalArgumentException if type or enricher is null
+     */
+    public Builder addRootCustomAggregationPipelineEnricherAfter(
+        OlingoOperatorType type, CustomAggregationPipelineEnricher enricher) {
+      return addRootCustomAggregationPipelineEnricher(
+          type, CustomAggregationPipelineEnricherPosition.AFTER, enricher);
+    }
+
+    /**
+     * Registers an expand-scoped custom aggregation pipeline enricher to execute after the
+     * specified operator type.
+     *
+     * @param type the target operator type
+     * @param enricher the custom enricher
+     * @return this builder
+     * @throws IllegalArgumentException if type or enricher is null
+     */
+    public Builder addExpandCustomAggregationPipelineEnricher(
+        OlingoOperatorType type, CustomAggregationPipelineEnricher enricher) {
+      return addExpandCustomAggregationPipelineEnricher(
+          type, CustomAggregationPipelineEnricherPosition.AFTER, enricher);
+    }
+
+    /**
+     * Registers an expand-scoped custom aggregation pipeline enricher at the specified position for
+     * the target operator type.
+     *
+     * @param type the target operator type
+     * @param position the execution position relative to the operator
+     * @param enricher the custom enricher
+     * @return this builder
+     * @throws IllegalArgumentException if type, position, or enricher is null
+     */
+    public Builder addExpandCustomAggregationPipelineEnricher(
+        OlingoOperatorType type,
+        CustomAggregationPipelineEnricherPosition position,
+        CustomAggregationPipelineEnricher enricher) {
+      addEnricher(this.expandCustomAggregationPipelineEnrichers, type, position, enricher);
+      return this;
+    }
+
+    /**
+     * Registers an expand-scoped custom aggregation pipeline enricher to execute before the
+     * specified operator type.
+     *
+     * @param type the target operator type
+     * @param enricher the custom enricher
+     * @return this builder
+     * @throws IllegalArgumentException if type or enricher is null
+     */
+    public Builder addExpandCustomAggregationPipelineEnricherBefore(
+        OlingoOperatorType type, CustomAggregationPipelineEnricher enricher) {
+      return addExpandCustomAggregationPipelineEnricher(
+          type, CustomAggregationPipelineEnricherPosition.BEFORE, enricher);
+    }
+
+    /**
+     * Registers an expand-scoped custom aggregation pipeline enricher to execute after the
+     * specified operator type.
+     *
+     * @param type the target operator type
+     * @param enricher the custom enricher
+     * @return this builder
+     * @throws IllegalArgumentException if type or enricher is null
+     */
+    public Builder addExpandCustomAggregationPipelineEnricherAfter(
+        OlingoOperatorType type, CustomAggregationPipelineEnricher enricher) {
+      return addExpandCustomAggregationPipelineEnricher(
+          type, CustomAggregationPipelineEnricherPosition.AFTER, enricher);
+    }
+
+    private static void addEnricher(
+        Map<OlingoOperatorType, CustomAggregationPipelineEnrichers> target,
+        OlingoOperatorType type,
+        CustomAggregationPipelineEnricherPosition position,
+        CustomAggregationPipelineEnricher enricher) {
+      if (type == null) {
+        throw new IllegalArgumentException("OlingoOperatorType cannot be null");
+      }
+      if (position == null) {
+        throw new IllegalArgumentException(
+            "CustomAggregationPipelineEnricherPosition cannot be null");
+      }
+      if (enricher == null) {
+        throw new IllegalArgumentException("CustomAggregationPipelineEnricher cannot be null");
+      }
+      CustomAggregationPipelineEnrichers updated =
+          CustomAggregationPipelineEnrichers.builder()
+              .withCustomAggregationPipelineEnrichers(target.get(type))
+              .add(position, enricher)
+              .build();
+      target.put(type, updated);
+    }
+
+    /**
      * Builds a new DefaultUrlParserContext instance.
      *
      * @return the created DefaultUrlParserContext
@@ -553,7 +944,10 @@ public class DefaultUrlParserContext implements UrlParserContext {
           searchOptions,
           applySearchToMongoPipelineParser,
           navigationPropertyLookupContext,
-          autoNavigationLookupsStageBuilderConfig);
+          autoNavigationLookupsStageBuilderConfig,
+          globalCustomAggregationPipelineEnrichers,
+          rootCustomAggregationPipelineEnrichers,
+          expandCustomAggregationPipelineEnrichers);
     }
   }
 }

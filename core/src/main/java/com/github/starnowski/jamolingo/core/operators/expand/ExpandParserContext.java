@@ -2,9 +2,12 @@ package com.github.starnowski.jamolingo.core.operators.expand;
 
 import com.github.starnowski.jamolingo.common.beans.KeyValue;
 import com.github.starnowski.jamolingo.core.api.EdmMongoContextFacade;
+import com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineEnrichers;
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType;
 import com.github.starnowski.jamolingo.core.operators.apply.ApplySearchToMongoPipelineParser;
 import com.github.starnowski.jamolingo.core.operators.search.ODataSearchToMongoAtlasSearchLookupParser;
 import com.github.starnowski.jamolingo.core.operators.search.ODataSearchToMongoAtlasSearchParser;
+import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
 
@@ -219,5 +222,29 @@ public interface ExpandParserContext {
   default Map<KeyValue<String, String>, ODataSearchToMongoAtlasSearchLookupParser>
       getEdmTablesToLookupSearchParsers() {
     return java.util.Collections.emptyMap();
+  }
+
+  /**
+   * Returns custom aggregation pipeline enrichers registered in the global scope, executed as a
+   * fallback during $expand processing when no expand-scoped enricher is registered for a given
+   * operator type and position.
+   *
+   * @return map of operator type to custom aggregation pipeline enrichers
+   */
+  default Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+      getGlobalCustomAggregationPipelineEnrichers() {
+    return Collections.emptyMap();
+  }
+
+  /**
+   * Returns custom aggregation pipeline enrichers registered in the expand scope, executed during
+   * $expand processing and taking priority over global enrichers for any operator type and position
+   * where one or more expand enrichers are registered.
+   *
+   * @return map of operator type to custom aggregation pipeline enrichers
+   */
+  default Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+      getExpandCustomAggregationPipelineEnrichers() {
+    return Collections.emptyMap();
   }
 }

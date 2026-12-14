@@ -3,8 +3,12 @@ package com.github.starnowski.jamolingo.core.operators.expand;
 import com.github.starnowski.jamolingo.common.beans.KeyValue;
 import com.github.starnowski.jamolingo.core.api.EdmMongoContextFacade;
 import com.github.starnowski.jamolingo.core.context.DefaultEdmMongoContextFacade;
+import com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineEnricher;
+import com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineEnricherPosition;
+import com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineEnrichers;
 import com.github.starnowski.jamolingo.core.operators.NavigationPropertyExtractor;
 import com.github.starnowski.jamolingo.core.operators.OlingoOperatorResult;
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType;
 import com.github.starnowski.jamolingo.core.operators.UsedNavigationProperty;
 import com.github.starnowski.jamolingo.core.operators.apply.ApplySearchToMongoPipelineParser;
 import com.github.starnowski.jamolingo.core.operators.apply.ODataApplyToMongoAggregationPipelineParser;
@@ -1835,6 +1839,10 @@ public class ODataExpandToMongoAggregationPipelineParser {
         navigationPropertyLookupSearchParsers;
     private final Map<KeyValue<String, String>, ODataSearchToMongoAtlasSearchLookupParser>
         edmTablesToLookupSearchParsers;
+    private final Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+        globalCustomAggregationPipelineEnrichers;
+    private final Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+        expandCustomAggregationPipelineEnrichers;
 
     /**
      * Constructs a new DefaultExpandParserContext.
@@ -2332,6 +2340,105 @@ public class ODataExpandToMongoAggregationPipelineParser {
             navigationPropertyLookupSearchParsers,
         Map<KeyValue<String, String>, ODataSearchToMongoAtlasSearchLookupParser>
             edmTablesToLookupSearchParsers) {
+      this(
+          edmTypeMapping,
+          edmTablesToMongoDBCollections,
+          maxLevel,
+          useLookupForLevelGreaterThanOne,
+          propagateGraphLookUpJoinKeys,
+          throwExceptionOnExpandLevelsExceeded,
+          maxAllowedNestedExpandLevel,
+          rootEdmEntityTypeName,
+          rootEdmMongoContextFacade,
+          ignoreGloballyMissingNavigationProperty,
+          ignoreForSpecificExpandElementMissingNavigationProperty,
+          ignoreGloballyMissingProperty,
+          ignoreForSpecificExpandElementMissingProperty,
+          globalSearchParser,
+          navigationPropertySearchParsers,
+          edmTablesToSearchParsers,
+          globalApplySearchParser,
+          navigationPropertyApplySearchParsers,
+          edmTablesToApplySearchParsers,
+          globalLookupSearchParser,
+          navigationPropertyLookupSearchParsers,
+          edmTablesToLookupSearchParsers,
+          Collections.emptyMap(),
+          Collections.emptyMap());
+    }
+
+    /**
+     * Constructs a new DefaultExpandParserContext with custom aggregation pipeline enrichers.
+     *
+     * @param edmTypeMapping mapping between EDM type names and their Mongo path resolvers
+     * @param edmTablesToMongoDBCollections mapping between EDM entity sets and their MongoDB
+     *     collection names
+     * @param maxLevel maximum level of recursion for $expand
+     * @param useLookupForLevelGreaterThanOne true if the $lookup stage should be used to handle
+     *     $level greater than 1
+     * @param propagateGraphLookUpJoinKeys true if join keys used for the $graphLookup stage should
+     *     be propagated
+     * @param throwExceptionOnExpandLevelsExceeded true if an exception should be thrown when expand
+     *     levels are exceeded
+     * @param maxAllowedNestedExpandLevel the maximum allowed nested expand level
+     * @param rootEdmEntityTypeName the root EDM entity type name
+     * @param rootEdmMongoContextFacade the root EDM mongo context facade
+     * @param ignoreGloballyMissingNavigationProperty true if missing navigation properties should
+     *     be globally ignored
+     * @param ignoreForSpecificExpandElementMissingNavigationProperty set of EDM paths to ignore
+     *     missing navigation properties
+     * @param ignoreGloballyMissingProperty true if missing properties should be globally ignored
+     * @param ignoreForSpecificExpandElementMissingProperty set of EDM paths to ignore missing
+     *     properties
+     * @param globalSearchParser the global ODataSearchToMongoAtlasSearchParser
+     * @param navigationPropertySearchParsers mapping between navigation property EDM paths and
+     *     their dedicated ODataSearchToMongoAtlasSearchParser instances
+     * @param edmTablesToSearchParsers mapping between EDM entity type keys and their dedicated
+     *     ODataSearchToMongoAtlasSearchParser instances
+     * @param globalApplySearchParser the global ApplySearchToMongoPipelineParser
+     * @param navigationPropertyApplySearchParsers mapping between navigation property EDM paths and
+     *     their dedicated ApplySearchToMongoPipelineParser instances
+     * @param edmTablesToApplySearchParsers mapping between EDM entity type keys and their dedicated
+     *     ApplySearchToMongoPipelineParser instances
+     * @param globalLookupSearchParser the global ODataSearchToMongoAtlasSearchLookupParser
+     * @param navigationPropertyLookupSearchParsers mapping between navigation property EDM paths
+     *     and their dedicated ODataSearchToMongoAtlasSearchLookupParser instances
+     * @param edmTablesToLookupSearchParsers mapping between EDM entity type keys and their
+     *     dedicated ODataSearchToMongoAtlasSearchLookupParser instances
+     * @param globalCustomAggregationPipelineEnrichers optional global custom enrichers map
+     * @param expandCustomAggregationPipelineEnrichers optional expand custom enrichers map
+     * @throws IllegalArgumentException if any enricher map contains a null key
+     */
+    public DefaultExpandParserContext(
+        Map<String, EdmMongoContextFacade> edmTypeMapping,
+        Map<KeyValue<String, String>, String> edmTablesToMongoDBCollections,
+        Integer maxLevel,
+        boolean useLookupForLevelGreaterThanOne,
+        boolean propagateGraphLookUpJoinKeys,
+        boolean throwExceptionOnExpandLevelsExceeded,
+        Integer maxAllowedNestedExpandLevel,
+        String rootEdmEntityTypeName,
+        EdmMongoContextFacade rootEdmMongoContextFacade,
+        boolean ignoreGloballyMissingNavigationProperty,
+        Set<String> ignoreForSpecificExpandElementMissingNavigationProperty,
+        boolean ignoreGloballyMissingProperty,
+        Set<String> ignoreForSpecificExpandElementMissingProperty,
+        ODataSearchToMongoAtlasSearchParser globalSearchParser,
+        Map<String, ODataSearchToMongoAtlasSearchParser> navigationPropertySearchParsers,
+        Map<KeyValue<String, String>, ODataSearchToMongoAtlasSearchParser> edmTablesToSearchParsers,
+        ApplySearchToMongoPipelineParser globalApplySearchParser,
+        Map<String, ApplySearchToMongoPipelineParser> navigationPropertyApplySearchParsers,
+        Map<KeyValue<String, String>, ApplySearchToMongoPipelineParser>
+            edmTablesToApplySearchParsers,
+        ODataSearchToMongoAtlasSearchLookupParser globalLookupSearchParser,
+        Map<String, ODataSearchToMongoAtlasSearchLookupParser>
+            navigationPropertyLookupSearchParsers,
+        Map<KeyValue<String, String>, ODataSearchToMongoAtlasSearchLookupParser>
+            edmTablesToLookupSearchParsers,
+        Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+            globalCustomAggregationPipelineEnrichers,
+        Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+            expandCustomAggregationPipelineEnrichers) {
       this.edmTypeMapping = edmTypeMapping;
       this.edmTablesToMongoDBCollections = edmTablesToMongoDBCollections;
       this.maxLevel = maxLevel;
@@ -2356,6 +2463,10 @@ public class ODataExpandToMongoAggregationPipelineParser {
       this.globalLookupSearchParser = globalLookupSearchParser;
       this.navigationPropertyLookupSearchParsers = navigationPropertyLookupSearchParsers;
       this.edmTablesToLookupSearchParsers = edmTablesToLookupSearchParsers;
+      this.globalCustomAggregationPipelineEnrichers =
+          CustomAggregationPipelineEnrichers.copyMap(globalCustomAggregationPipelineEnrichers);
+      this.expandCustomAggregationPipelineEnrichers =
+          CustomAggregationPipelineEnrichers.copyMap(expandCustomAggregationPipelineEnrichers);
     }
 
     @Override
@@ -2473,6 +2584,18 @@ public class ODataExpandToMongoAggregationPipelineParser {
     }
 
     @Override
+    public Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+        getGlobalCustomAggregationPipelineEnrichers() {
+      return globalCustomAggregationPipelineEnrichers;
+    }
+
+    @Override
+    public Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+        getExpandCustomAggregationPipelineEnrichers() {
+      return expandCustomAggregationPipelineEnrichers;
+    }
+
+    @Override
     public boolean equals(Object o) {
       if (this == o) return true;
       if (o == null || getClass() != o.getClass()) return false;
@@ -2504,7 +2627,13 @@ public class ODataExpandToMongoAggregationPipelineParser {
           && Objects.equals(globalLookupSearchParser, that.globalLookupSearchParser)
           && Objects.equals(
               navigationPropertyLookupSearchParsers, that.navigationPropertyLookupSearchParsers)
-          && Objects.equals(edmTablesToLookupSearchParsers, that.edmTablesToLookupSearchParsers);
+          && Objects.equals(edmTablesToLookupSearchParsers, that.edmTablesToLookupSearchParsers)
+          && Objects.equals(
+              globalCustomAggregationPipelineEnrichers,
+              that.globalCustomAggregationPipelineEnrichers)
+          && Objects.equals(
+              expandCustomAggregationPipelineEnrichers,
+              that.expandCustomAggregationPipelineEnrichers);
     }
 
     @Override
@@ -2531,7 +2660,9 @@ public class ODataExpandToMongoAggregationPipelineParser {
           edmTablesToApplySearchParsers,
           globalLookupSearchParser,
           navigationPropertyLookupSearchParsers,
-          edmTablesToLookupSearchParsers);
+          edmTablesToLookupSearchParsers,
+          globalCustomAggregationPipelineEnrichers,
+          expandCustomAggregationPipelineEnrichers);
     }
 
     @Override
@@ -2582,6 +2713,10 @@ public class ODataExpandToMongoAggregationPipelineParser {
           + navigationPropertyLookupSearchParsers
           + ", edmTablesToLookupSearchParsers="
           + edmTablesToLookupSearchParsers
+          + ", globalCustomAggregationPipelineEnrichers="
+          + globalCustomAggregationPipelineEnrichers
+          + ", expandCustomAggregationPipelineEnrichers="
+          + expandCustomAggregationPipelineEnrichers
           + '}';
     }
 
@@ -2629,6 +2764,10 @@ public class ODataExpandToMongoAggregationPipelineParser {
           navigationPropertyLookupSearchParsers = new HashMap<>();
       private Map<KeyValue<String, String>, ODataSearchToMongoAtlasSearchLookupParser>
           edmTablesToLookupSearchParsers = new HashMap<>();
+      private final Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+          globalCustomAggregationPipelineEnrichers = new LinkedHashMap<>();
+      private final Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+          expandCustomAggregationPipelineEnrichers = new LinkedHashMap<>();
 
       /**
        * Sets the mapping between EDM type names and their Mongo path resolvers.
@@ -2906,6 +3045,187 @@ public class ODataExpandToMongoAggregationPipelineParser {
       }
 
       /**
+       * Replaces the global custom aggregation pipeline enrichers map.
+       *
+       * @param enrichers the map of operator types to enrichers (may be null to clear)
+       * @return the builder instance
+       * @throws IllegalArgumentException if the map contains a null key
+       */
+      public Builder withGlobalCustomAggregationPipelineEnrichers(
+          Map<OlingoOperatorType, CustomAggregationPipelineEnrichers> enrichers) {
+        Map<OlingoOperatorType, CustomAggregationPipelineEnrichers> validated =
+            CustomAggregationPipelineEnrichers.copyMap(enrichers);
+        this.globalCustomAggregationPipelineEnrichers.clear();
+        this.globalCustomAggregationPipelineEnrichers.putAll(validated);
+        return this;
+      }
+
+      /**
+       * Replaces the expand custom aggregation pipeline enrichers map.
+       *
+       * @param enrichers the map of operator types to enrichers (may be null to clear)
+       * @return the builder instance
+       * @throws IllegalArgumentException if the map contains a null key
+       */
+      public Builder withExpandCustomAggregationPipelineEnrichers(
+          Map<OlingoOperatorType, CustomAggregationPipelineEnrichers> enrichers) {
+        Map<OlingoOperatorType, CustomAggregationPipelineEnrichers> validated =
+            CustomAggregationPipelineEnrichers.copyMap(enrichers);
+        this.expandCustomAggregationPipelineEnrichers.clear();
+        this.expandCustomAggregationPipelineEnrichers.putAll(validated);
+        return this;
+      }
+
+      /**
+       * Registers a global custom aggregation pipeline enricher to execute after the specified
+       * operator type.
+       *
+       * @param type the target operator type
+       * @param enricher the custom enricher
+       * @return the builder instance
+       * @throws IllegalArgumentException if type or enricher is null
+       */
+      public Builder addGlobalCustomAggregationPipelineEnricher(
+          OlingoOperatorType type, CustomAggregationPipelineEnricher enricher) {
+        return addGlobalCustomAggregationPipelineEnricher(
+            type, CustomAggregationPipelineEnricherPosition.AFTER, enricher);
+      }
+
+      /**
+       * Registers a global custom aggregation pipeline enricher at the specified position for the
+       * target operator type.
+       *
+       * @param type the target operator type
+       * @param position the execution position relative to the operator
+       * @param enricher the custom enricher
+       * @return the builder instance
+       * @throws IllegalArgumentException if type, position, or enricher is null
+       */
+      public Builder addGlobalCustomAggregationPipelineEnricher(
+          OlingoOperatorType type,
+          CustomAggregationPipelineEnricherPosition position,
+          CustomAggregationPipelineEnricher enricher) {
+        addEnricher(this.globalCustomAggregationPipelineEnrichers, type, position, enricher);
+        return this;
+      }
+
+      /**
+       * Registers a global custom aggregation pipeline enricher to execute before the specified
+       * operator type.
+       *
+       * @param type the target operator type
+       * @param enricher the custom enricher
+       * @return the builder instance
+       * @throws IllegalArgumentException if type or enricher is null
+       */
+      public Builder addGlobalCustomAggregationPipelineEnricherBefore(
+          OlingoOperatorType type, CustomAggregationPipelineEnricher enricher) {
+        return addGlobalCustomAggregationPipelineEnricher(
+            type, CustomAggregationPipelineEnricherPosition.BEFORE, enricher);
+      }
+
+      /**
+       * Registers a global custom aggregation pipeline enricher to execute after the specified
+       * operator type.
+       *
+       * @param type the target operator type
+       * @param enricher the custom enricher
+       * @return the builder instance
+       * @throws IllegalArgumentException if type or enricher is null
+       */
+      public Builder addGlobalCustomAggregationPipelineEnricherAfter(
+          OlingoOperatorType type, CustomAggregationPipelineEnricher enricher) {
+        return addGlobalCustomAggregationPipelineEnricher(
+            type, CustomAggregationPipelineEnricherPosition.AFTER, enricher);
+      }
+
+      /**
+       * Registers an expand-scoped custom aggregation pipeline enricher to execute after the
+       * specified operator type.
+       *
+       * @param type the target operator type
+       * @param enricher the custom enricher
+       * @return the builder instance
+       * @throws IllegalArgumentException if type or enricher is null
+       */
+      public Builder addExpandCustomAggregationPipelineEnricher(
+          OlingoOperatorType type, CustomAggregationPipelineEnricher enricher) {
+        return addExpandCustomAggregationPipelineEnricher(
+            type, CustomAggregationPipelineEnricherPosition.AFTER, enricher);
+      }
+
+      /**
+       * Registers an expand-scoped custom aggregation pipeline enricher at the specified position
+       * for the target operator type.
+       *
+       * @param type the target operator type
+       * @param position the execution position relative to the operator
+       * @param enricher the custom enricher
+       * @return the builder instance
+       * @throws IllegalArgumentException if type, position, or enricher is null
+       */
+      public Builder addExpandCustomAggregationPipelineEnricher(
+          OlingoOperatorType type,
+          CustomAggregationPipelineEnricherPosition position,
+          CustomAggregationPipelineEnricher enricher) {
+        addEnricher(this.expandCustomAggregationPipelineEnrichers, type, position, enricher);
+        return this;
+      }
+
+      /**
+       * Registers an expand-scoped custom aggregation pipeline enricher to execute before the
+       * specified operator type.
+       *
+       * @param type the target operator type
+       * @param enricher the custom enricher
+       * @return the builder instance
+       * @throws IllegalArgumentException if type or enricher is null
+       */
+      public Builder addExpandCustomAggregationPipelineEnricherBefore(
+          OlingoOperatorType type, CustomAggregationPipelineEnricher enricher) {
+        return addExpandCustomAggregationPipelineEnricher(
+            type, CustomAggregationPipelineEnricherPosition.BEFORE, enricher);
+      }
+
+      /**
+       * Registers an expand-scoped custom aggregation pipeline enricher to execute after the
+       * specified operator type.
+       *
+       * @param type the target operator type
+       * @param enricher the custom enricher
+       * @return the builder instance
+       * @throws IllegalArgumentException if type or enricher is null
+       */
+      public Builder addExpandCustomAggregationPipelineEnricherAfter(
+          OlingoOperatorType type, CustomAggregationPipelineEnricher enricher) {
+        return addExpandCustomAggregationPipelineEnricher(
+            type, CustomAggregationPipelineEnricherPosition.AFTER, enricher);
+      }
+
+      private static void addEnricher(
+          Map<OlingoOperatorType, CustomAggregationPipelineEnrichers> target,
+          OlingoOperatorType type,
+          CustomAggregationPipelineEnricherPosition position,
+          CustomAggregationPipelineEnricher enricher) {
+        if (type == null) {
+          throw new IllegalArgumentException("OlingoOperatorType cannot be null");
+        }
+        if (position == null) {
+          throw new IllegalArgumentException(
+              "CustomAggregationPipelineEnricherPosition cannot be null");
+        }
+        if (enricher == null) {
+          throw new IllegalArgumentException("CustomAggregationPipelineEnricher cannot be null");
+        }
+        CustomAggregationPipelineEnrichers updated =
+            CustomAggregationPipelineEnrichers.builder()
+                .withCustomAggregationPipelineEnrichers(target.get(type))
+                .add(position, enricher)
+                .build();
+        target.put(type, updated);
+      }
+
+      /**
        * Copies properties from an existing DefaultExpandParserContext.
        *
        * @param defaultExpandParserContext the context to copy from
@@ -2947,6 +3267,12 @@ public class ODataExpandToMongoAggregationPipelineParser {
             defaultExpandParserContext.navigationPropertyLookupSearchParsers;
         this.edmTablesToLookupSearchParsers =
             defaultExpandParserContext.edmTablesToLookupSearchParsers;
+        this.globalCustomAggregationPipelineEnrichers.clear();
+        this.globalCustomAggregationPipelineEnrichers.putAll(
+            defaultExpandParserContext.globalCustomAggregationPipelineEnrichers);
+        this.expandCustomAggregationPipelineEnrichers.clear();
+        this.expandCustomAggregationPipelineEnrichers.putAll(
+            defaultExpandParserContext.expandCustomAggregationPipelineEnrichers);
         return this;
       }
 
@@ -2978,7 +3304,9 @@ public class ODataExpandToMongoAggregationPipelineParser {
             edmTablesToApplySearchParsers,
             globalLookupSearchParser,
             navigationPropertyLookupSearchParsers,
-            edmTablesToLookupSearchParsers);
+            edmTablesToLookupSearchParsers,
+            globalCustomAggregationPipelineEnrichers,
+            expandCustomAggregationPipelineEnrichers);
       }
     }
   }
