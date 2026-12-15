@@ -92,6 +92,7 @@ The `core` module contains the primary logic for translating OData concepts and 
 *   Translates `$expand` to MongoDB `$lookup` or `$graphLookup` stages with support for related entity filtering, ordering, pagination, transformations (`$apply`), configurable nested limits, and handling unsupported `$apply` operations under `$graphLookup` via `CannotHandleExpandWithApplyByGraphLookupException`.
 *   Translates `$select` to MongoDB `$project` stages.
 *   Translates `$orderby`, `$top`, `$skip`, and `$count` to corresponding MongoDB stages (`$sort`, `$limit`, `$skip`, `$count`).
+*   Provides `UrlParser` to orchestrate all supported OData system query options in OData v4.01 evaluation order across `LIST`, `COUNT`, and `LIST_COUNT` (`$facet`) modes, with opt-in automatic navigation lookups and extensible `BEFORE`/`AFTER` custom aggregation pipeline enrichers (`CustomAggregationPipelineEnricher`) across `Global`, `Root`, and `Expand` scopes.
 *   Handles OData-to-MongoDB mapping configuration and supports customizing mappings via overrides.
 *   See [OData System Query Options Processing Order](core/README.md#odata-system-query-options-processing-order) for the canonical OData v4 evaluation order (`$apply`, `$compute`, `$search`, `$filter`, `$count`, `$orderby`, `$skip`, `$top`, `$expand`, `$select`, `$format`) when combining stages into a MongoDB aggregation pipeline.
 
