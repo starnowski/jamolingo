@@ -7,6 +7,7 @@ import com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineE
 import com.github.starnowski.jamolingo.core.operators.DefaultCustomOperatorResult
 import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType
 import com.github.starnowski.jamolingo.core.operators.UsedNavigationProperty
+import com.github.starnowski.jamolingo.core.operators.expand.CannotHandleExpandWithCustomEnrichersByGraphLookupException
 import com.github.starnowski.jamolingo.core.operators.expand.ODataExpandToMongoAggregationPipelineParser
 import com.github.starnowski.jamolingo.core.operators.search.ODataSearchToMongoAtlasSearchLookupParser
 import com.github.starnowski.jamolingo.core.operators.search.ODataSearchToMongoAtlasSearchOptions
@@ -556,5 +557,105 @@ class UrlParserCustomEnricherTest extends AbstractSpecification {
         ((Document) stages[3]).containsKey('$match')
         stages[4] == markerStage("post_filter")
         ((Document) stages[5]).containsKey('$unset')
+    }
+
+    @Unroll
+    def "should throw CannotHandleExpandWithCustomEnrichersByGraphLookupException in UrlParser when #scenario with graphLookup: #query"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_tree.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("treeType1s", query, null, null)
+
+        def contextBuilder = DefaultUrlParserContext.builder()
+                .addMode(UrlParserMode.LIST)
+
+        if (scenario == "url global enricher") {
+            contextBuilder.addGlobalCustomAggregationPipelineEnricherBefore(OlingoOperatorType.FILTER, stageEnricher("global_guard"))
+        } else if (scenario == "url expand enricher") {
+            contextBuilder.addExpandCustomAggregationPipelineEnricherAfter(OlingoOperatorType.ORDERBY, stageEnricher("expand_guard"))
+        } else if (scenario == "nested expandContext enricher") {
+            contextBuilder.withExpandParserContext(
+                    ODataExpandToMongoAggregationPipelineParser.DefaultExpandParserContext.builder()
+                            .withUseLookupForLevelGreaterThanOne(false)
+                            .addExpandCustomAggregationPipelineEnricherBefore(OlingoOperatorType.FILTER, stageEnricher("nested_ctx_guard"))
+                            .build())
+        }
+
+        def tested = new UrlParser()
+
+        when:
+        tested.parse(uriInfo, contextBuilder.build())
+
+        then:
+        def e = thrown(CannotHandleExpandWithCustomEnrichersByGraphLookupException)
+        e.getEdmPath() == expectedEdmPath
+
+        where:
+        scenario                         | query                                                 | expectedEdmPath
+        "url global enricher"            | '$expand=children($levels=2)'                         | 'children'
+        "url global enricher"            | '$expand=children($levels=max)'                       | 'children'
+        "url expand enricher"            | '$expand=children($levels=2)'                         | 'children'
+        "url expand enricher"            | '$expand=treeType2s($expand=treeType3s($levels=max))' | 'treeType2s.treeType3s'
+        "nested expandContext enricher"  | '$expand=children($levels=2)'                         | 'children'
+    }
+
+    @Unroll
+    def "should not throw CannotHandleExpandWithCustomEnrichersByGraphLookupException in UrlParser when #scenario"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_tree.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("treeType1s", '$expand=children($levels=2)', null, null)
+
+        def contextBuilder = DefaultUrlParserContext.builder()
+                .addMode(UrlParserMode.LIST)
+
+        if (scenario == "only root enrichers configured") {
+            contextBuilder
+                    .addRootCustomAggregationPipelineEnricherBefore(OlingoOperatorType.FILTER, stageEnricher("root_filter"))
+                    .addRootCustomAggregationPipelineEnricherBefore(OlingoOperatorType.EXPAND, stageEnricher("root_before_expand"))
+                    .addRootCustomAggregationPipelineEnricherAfter(OlingoOperatorType.EXPAND, stageEnricher("root_after_expand"))
+        } else if (scenario == "only global root-only operator enrichers configured") {
+            contextBuilder
+                    .addGlobalCustomAggregationPipelineEnricherBefore(OlingoOperatorType.COUNT, stageEnricher("global_count"))
+                    .addGlobalCustomAggregationPipelineEnricherAfter(OlingoOperatorType.URL_LIST, stageEnricher("global_url_list"))
+        } else if (scenario == "useLookupForLevelGreaterThanOne=true with global enricher") {
+            contextBuilder
+                    .addGlobalCustomAggregationPipelineEnricherBefore(OlingoOperatorType.FILTER, stageEnricher("global_filter"))
+                    .withExpandParserContext(
+                            ODataExpandToMongoAggregationPipelineParser.DefaultExpandParserContext.builder()
+                                    .withUseLookupForLevelGreaterThanOne(true)
+                                    .build())
+        }
+
+        def tested = new UrlParser()
+
+        when:
+        def result = tested.parse(uriInfo, contextBuilder.build()).get(0)
+
+        then:
+        noExceptionThrown()
+        result != null
+        if (scenario == "only root enrichers configured") {
+            def stages = result.getStageObjects()
+            stages[0] == markerStage("root_filter")
+            stages[1] == markerStage("root_before_expand")
+            ((Document) stages[2]).containsKey('$graphLookup')
+            stages[-1] == markerStage("root_after_expand")
+        } else if (scenario == "useLookupForLevelGreaterThanOne=true with global enricher") {
+            def stages = result.getStageObjects()
+            stages[0] == markerStage("global_filter")
+            def level1Lookup = ((Document) stages[1]).get('$lookup', Document)
+            def level1Pipeline = level1Lookup.getList("pipeline", Bson)
+            level1Pipeline[0] == markerStage("global_filter")
+            def level2Lookup = ((Document) level1Pipeline[1]).get('$lookup', Document)
+            level2Lookup.getList("pipeline", Bson) == [markerStage("global_filter")]
+        }
+
+        where:
+        scenario << [
+                "only root enrichers configured",
+                "only global root-only operator enrichers configured",
+                "useLookupForLevelGreaterThanOne=true with global enricher"
+        ]
     }
 }
