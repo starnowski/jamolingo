@@ -1,6 +1,8 @@
 package com.github.starnowski.jamolingo.core.operators.url;
 
 import com.github.starnowski.jamolingo.core.api.EdmMongoContextFacade;
+import com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineEnrichers;
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType;
 import com.github.starnowski.jamolingo.core.operators.apply.ApplySearchToMongoPipelineParser;
 import com.github.starnowski.jamolingo.core.operators.expand.ExpandParserContext;
 import com.github.starnowski.jamolingo.core.operators.filter.MongoFilterVisitorCommonContext;
@@ -12,6 +14,7 @@ import com.github.starnowski.jamolingo.core.operators.search.SearchOperatorResul
 import com.github.starnowski.jamolingo.core.operators.select.OdataSelectToMongoProjectParserContext;
 import com.github.starnowski.jamolingo.core.utils.NavigationPropertyLookupContext;
 import java.util.Collections;
+import java.util.Map;
 import java.util.Set;
 
 /** Context configuration for parsing all OData system query options via UrlParser. */
@@ -144,5 +147,41 @@ public interface UrlParserContext {
    */
   default AutoNavigationLookupsStageBuilderConfig getAutoNavigationLookupsStageBuilderConfig() {
     return DefaultAutoNavigationLookupsStageBuilderConfig.builder().build();
+  }
+
+  /**
+   * Returns custom aggregation pipeline enrichers registered in the global scope, executed as a
+   * fallback during both root URL processing and $expand processing when no scope-specific enricher
+   * is registered for a given operator type and position.
+   *
+   * @return map of operator type to custom aggregation pipeline enrichers
+   */
+  default Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+      getGlobalCustomAggregationPipelineEnrichers() {
+    return Collections.emptyMap();
+  }
+
+  /**
+   * Returns custom aggregation pipeline enrichers registered in the root scope, executed only
+   * during root URL processing and taking priority over global enrichers for any operator type and
+   * position where one or more root enrichers are registered.
+   *
+   * @return map of operator type to custom aggregation pipeline enrichers
+   */
+  default Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+      getRootCustomAggregationPipelineEnrichers() {
+    return Collections.emptyMap();
+  }
+
+  /**
+   * Returns custom aggregation pipeline enrichers registered in the expand scope, executed only
+   * during $expand processing and taking priority over global enrichers for any operator type and
+   * position where one or more expand enrichers are registered.
+   *
+   * @return map of operator type to custom aggregation pipeline enrichers
+   */
+  default Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+      getExpandCustomAggregationPipelineEnrichers() {
+    return Collections.emptyMap();
   }
 }

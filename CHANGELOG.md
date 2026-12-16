@@ -27,6 +27,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+#### Core Module
+*   Added `CUSTOM` enum value to `com.github.starnowski.jamolingo.core.operators.OlingoOperatorType` [73](https://github.com/starnowski/jamolingo/issues/73)
+*   Added `com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineEnricherPosition` enum (`BEFORE`, `AFTER`) [73](https://github.com/starnowski/jamolingo/issues/73)
+*   Added `com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineEnricherContext` and `com.github.starnowski.jamolingo.core.operators.DefaultCustomAggregationPipelineEnricherContext` (including `Builder`) types [73](https://github.com/starnowski/jamolingo/issues/73)
+*   Added `com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineEnricher` functional interface [73](https://github.com/starnowski/jamolingo/issues/73)
+*   Added `com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineEnrichers` (including `Builder`, `EMPTY`, `merge`, `copyMap`, and `mergeMaps`) type [73](https://github.com/starnowski/jamolingo/issues/73)
+*   Added `com.github.starnowski.jamolingo.core.operators.DefaultCustomOperatorResult` (including `Builder`) type [73](https://github.com/starnowski/jamolingo/issues/73)
+*   Added `getGlobalCustomAggregationPipelineEnrichers()`, `getRootCustomAggregationPipelineEnrichers()`, and `getExpandCustomAggregationPipelineEnrichers()` methods to `com.github.starnowski.jamolingo.core.operators.url.UrlParserContext` and `com.github.starnowski.jamolingo.core.operators.url.DefaultUrlParserContext`, along with a 16-argument constructor and `withGlobalCustomAggregationPipelineEnrichers(...)`, `withRootCustomAggregationPipelineEnrichers(...)`, `withExpandCustomAggregationPipelineEnrichers(...)`, `addGlobalCustomAggregationPipelineEnricher*`, `addRootCustomAggregationPipelineEnricher*`, and `addExpandCustomAggregationPipelineEnricher*` builder methods on `DefaultUrlParserContext.Builder` [73](https://github.com/starnowski/jamolingo/issues/73)
+*   Added `getGlobalCustomAggregationPipelineEnrichers()` and `getExpandCustomAggregationPipelineEnrichers()` methods to `com.github.starnowski.jamolingo.core.operators.expand.ExpandParserContext` and `com.github.starnowski.jamolingo.core.operators.expand.ODataExpandToMongoAggregationPipelineParser.DefaultExpandParserContext`, along with a 24-argument constructor and `withGlobalCustomAggregationPipelineEnrichers(...)`, `withExpandCustomAggregationPipelineEnrichers(...)`, `addGlobalCustomAggregationPipelineEnricher*`, and `addExpandCustomAggregationPipelineEnricher*` builder methods on `DefaultExpandParserContext.Builder` [73](https://github.com/starnowski/jamolingo/issues/73)
+*   Added `parse(UriInfo, ExpandOption, ExpandParserContext)` overload to `com.github.starnowski.jamolingo.core.operators.expand.ODataExpandToMongoAggregationPipelineParser` [73](https://github.com/starnowski/jamolingo/issues/73)
+*   Added `com.github.starnowski.jamolingo.core.operators.expand.CannotHandleExpandWithCustomEnrichersByGraphLookupException` type [73](https://github.com/starnowski/jamolingo/issues/73)
+
+### Changed
+
+#### Core Module
+*   Enhanced `com.github.starnowski.jamolingo.core.operators.url.UrlParser` and `com.github.starnowski.jamolingo.core.operators.expand.ODataExpandToMongoAggregationPipelineParser` to execute `BEFORE` and `AFTER` custom aggregation pipeline enrichers across `Global`, `Root`, and `Expand` scopes with scope-specific override over `Global` per `(OlingoOperatorType, CustomAggregationPipelineEnricherPosition)` [73](https://github.com/starnowski/jamolingo/issues/73)
+
 ## [0.11.0] - 2026-12-12
 
 ### Added

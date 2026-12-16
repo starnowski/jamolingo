@@ -168,6 +168,7 @@ The `$expand` operator allows clients to include related resources in the respon
 - Allows limiting the maximum number of explicitly nested `$expand` operations to prevent performance issues (throws `NestedExpandLevelExceededException` when exceeded).
 - Throws `CannotHandleExpandWithApplyByGraphLookupException` when an `$expand` operator contains an inner `$apply` option and is configured to be handled by the `$graphLookup` stage (e.g., when `$levels` > 1 or `$levels=max` and `useLookupForLevelGreaterThanOne` is `false`), as `$graphLookup` does not support inner pipeline transformations. To translate inner `$apply` operations for multi-level expansions, configure `useLookupForLevelGreaterThanOne(true)` on `ExpandParserContext`.
 - Reports all expanded navigation properties as well as navigation properties referenced in nested `$filter`, `$orderby`, `$select`, `$apply`, and nested `$expand` options via `getUsedNavigationProperties()`.
+- Supports custom aggregation pipeline enrichers (`CustomAggregationPipelineEnricher`) registered in the `Expand` or `Global` scope on `ExpandParserContext` (with `Expand` overriding `Global` per operator type and position). Enrichers execute inside `$lookup` inner pipelines. Throws `CannotHandleExpandWithCustomEnrichersByGraphLookupException` when expand-applicable custom enrichers are configured and an `$expand` item is handled by the `$graphLookup` stage (e.g., when `$levels` > 1 or `$levels=max` and `useLookupForLevelGreaterThanOne` is `false`), because `$graphLookup` stages do not have an inner aggregation pipeline; enable `withUseLookupForLevelGreaterThanOne(true)` on `ExpandParserContext` to use custom enrichers with multi-level expands. Use `parse(UriInfo, ExpandOption, ExpandParserContext)` to pass `UriInfo` to enrichers.
 
 **Usage:**
 
@@ -407,8 +408,13 @@ The `UrlParser` class (`com.github.starnowski.jamolingo.core.operators.url.UrlPa
 - `UrlResult` implements `OlingoOperatorResult` and populates `getNestedOperatorResults()` with the ordered operator results that contributed stages.
 - `UrlParserContext` (`DefaultUrlParserContext`) accepts one or more modes via `addMode(UrlParserMode...)` (defaulting to `UrlParserMode.LIST`), optional `EdmMongoContextFacade`, custom `countFieldName` (default `"count"`), optional per-operator contexts/parsers (`MongoFilterVisitorCommonContext`, `OdataOrderByToMongoSortParserContext`, `OdataSelectToMongoProjectParserContext`, `ExpandParserContext`, Atlas/lookup search parsers & options, `ApplySearchToMongoPipelineParser`), optional `NavigationPropertyLookupContext`, and `AutoNavigationLookupsStageBuilderConfig` (`DefaultAutoNavigationLookupsStageBuilderConfig`).
 - **Opt-in automatic navigation lookups**: Automatic `$lookup`/`$unwind` (and temporary `$unset`) stage generation when `$apply`, `$filter`, `$orderby`, or `$select` reference navigation properties is **disabled by default** even if `NavigationPropertyLookupContext` is configured. To enable it per operator, configure `DefaultAutoNavigationLookupsStageBuilderConfig` (`withSelect(boolean)`, `withFilter(boolean)`, `withOrder(boolean)`, `withApply(boolean)` — all default to `false`) on `DefaultUrlParserContext`.
-- When `$search` follows earlier stages (such as `$apply`), `UrlParser` automatically delegates to the configured `ODataSearchToMongoAtlasSearchLookupParser`.
+- When `$search` follows earlier stages (such as `$apply` or a `BEFORE APPLY` / `AFTER APPLY` / `BEFORE SEARCH` custom enricher), `UrlParser` automatically delegates to the configured `ODataSearchToMongoAtlasSearchLookupParser`.
 - When both `$expand` and `$select` (non-wildcard) are present, expanded root fields are preserved in the `$project` stage.
+- **Custom Aggregation Pipeline Enrichers (`CustomAggregationPipelineEnricher`)**: Register custom handlers via `DefaultUrlParserContext.Builder` to inject stages `BEFORE` or `AFTER` any OData operator (`APPLY`, `SEARCH`, `FILTER`, `COUNT`, `ORDERBY`, `SKIP`, `TOP`, `EXPAND`, `SELECT`) or mode pipeline (`URL_LIST`, `URL_COUNT`, `URL_LIST_COUNT`) across three scopes:
+    - **Global** (`addGlobalCustomAggregationPipelineEnricher*`): Fallback scope executed in both root `UrlParser` processing and `$expand` (`$lookup`) processing when no higher-priority scope-specific enricher is registered for that `(OlingoOperatorType, position)`.
+    - **Root** (`addRootCustomAggregationPipelineEnricher*`): Executed only during root `UrlParser` processing; overrides `Global` for any `(OlingoOperatorType, position)` slot where one or more `Root` enrichers are registered.
+    - **Expand** (`addExpandCustomAggregationPipelineEnricher*`): Executed only during `$expand` (`$lookup`) processing; overrides `Global` for any `(OlingoOperatorType, position)` slot where one or more `Expand` enrichers are registered.
+    - Enrichers execute even when the corresponding OData query option is absent from `UriInfo` (enabling cross-cutting filters such as tenant isolation or soft-delete guards), and returning `null` or a result with empty `stageObjects` emits no stages. Use `DefaultCustomOperatorResult` (defaulting to `OlingoOperatorType.CUSTOM`) or any `OlingoOperatorResult` implementation.
 
 **Usage:**
 
@@ -445,6 +451,23 @@ List<Bson> countPipeline = results.get(1).getStageObjects();  // OlingoOperatorT
 // Or run a single $facet pipeline returning both count and list:
 UrlResult facetResult = parser.parse(uriInfo, UrlParserMode.LIST_COUNT);
 List<Bson> facetPipeline = facetResult.getStageObjects();     // OlingoOperatorType.URL_LIST_COUNT
+
+// Optional: register custom aggregation pipeline enrichers (Global, Root, Expand)
+UrlParserContext enrichedContext = DefaultUrlParserContext.builder()
+    .addMode(UrlParserMode.LIST)
+    // Runs before $filter at root and inside $expand $lookup pipelines unless overridden
+    .addGlobalCustomAggregationPipelineEnricherBefore(
+        OlingoOperatorType.FILTER,
+        (uri, ctx) -> DefaultCustomOperatorResult.builder()
+            .withStageObjects(List.of(new Document("$match", new Document("deleted", false))))
+            .build())
+    // Overrides Global BEFORE FILTER at root only
+    .addRootCustomAggregationPipelineEnricherBefore(
+        OlingoOperatorType.FILTER,
+        (uri, ctx) -> DefaultCustomOperatorResult.builder()
+            .withStageObjects(List.of(new Document("$match", new Document("tenantId", "acme").append("deleted", false))))
+            .build())
+    .build();
 ```
 
 ### Navigation Properties, Lookup Stages Builder, and Unset Stages Builder

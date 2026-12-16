@@ -1,6 +1,10 @@
 package com.github.starnowski.jamolingo.core.operators.url
 
 import com.github.starnowski.jamolingo.core.api.EdmMongoContextFacade
+import com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineEnricher
+import com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineEnricherPosition
+import com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineEnrichers
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType
 import com.github.starnowski.jamolingo.core.operators.apply.ApplySearchToMongoPipelineParser
 import com.github.starnowski.jamolingo.core.operators.expand.ExpandParserContext
 import com.github.starnowski.jamolingo.core.operators.filter.MongoFilterVisitorCommonContext
@@ -37,6 +41,9 @@ class DefaultUrlParserContextTest extends Specification {
         !context.getAutoNavigationLookupsStageBuilderConfig().isFilter()
         !context.getAutoNavigationLookupsStageBuilderConfig().isOrder()
         !context.getAutoNavigationLookupsStageBuilderConfig().isApply()
+        context.getGlobalCustomAggregationPipelineEnrichers().isEmpty()
+        context.getRootCustomAggregationPipelineEnrichers().isEmpty()
+        context.getExpandCustomAggregationPipelineEnrichers().isEmpty()
     }
 
     def "should preserve mode order, support copy builder, enforce immutability, and verify equals, hashCode, and toString"() {
@@ -165,6 +172,160 @@ class DefaultUrlParserContextTest extends Specification {
         when:
         new DefaultUrlParserContext([null], null, null, null, null, null, null, null, null, null, null, null)
 
+        then:
+        thrown(IllegalArgumentException)
+    }
+
+    def "should support all Global, Root, and Expand enricher builder methods, copy builder, immutability, equals, hashCode, and toString"() {
+        given:
+        CustomAggregationPipelineEnricher gBefore = { uri, ctx -> null }
+        CustomAggregationPipelineEnricher gAfter1 = { uri, ctx -> null }
+        CustomAggregationPipelineEnricher gAfter2 = { uri, ctx -> null }
+        CustomAggregationPipelineEnricher gPosBefore = { uri, ctx -> null }
+        CustomAggregationPipelineEnricher rBefore = { uri, ctx -> null }
+        CustomAggregationPipelineEnricher rAfter1 = { uri, ctx -> null }
+        CustomAggregationPipelineEnricher rAfter2 = { uri, ctx -> null }
+        CustomAggregationPipelineEnricher rPosBefore = { uri, ctx -> null }
+        CustomAggregationPipelineEnricher eBefore = { uri, ctx -> null }
+        CustomAggregationPipelineEnricher eAfter1 = { uri, ctx -> null }
+        CustomAggregationPipelineEnricher eAfter2 = { uri, ctx -> null }
+        CustomAggregationPipelineEnricher ePosBefore = { uri, ctx -> null }
+
+        when:
+        def context1 = DefaultUrlParserContext.builder()
+                .addGlobalCustomAggregationPipelineEnricherBefore(OlingoOperatorType.FILTER, gBefore)
+                .addGlobalCustomAggregationPipelineEnricher(OlingoOperatorType.FILTER, gAfter1)
+                .addGlobalCustomAggregationPipelineEnricherAfter(OlingoOperatorType.FILTER, gAfter2)
+                .addGlobalCustomAggregationPipelineEnricher(OlingoOperatorType.ORDERBY, CustomAggregationPipelineEnricherPosition.BEFORE, gPosBefore)
+                .addRootCustomAggregationPipelineEnricherBefore(OlingoOperatorType.FILTER, rBefore)
+                .addRootCustomAggregationPipelineEnricher(OlingoOperatorType.FILTER, rAfter1)
+                .addRootCustomAggregationPipelineEnricherAfter(OlingoOperatorType.FILTER, rAfter2)
+                .addRootCustomAggregationPipelineEnricher(OlingoOperatorType.SELECT, CustomAggregationPipelineEnricherPosition.BEFORE, rPosBefore)
+                .addExpandCustomAggregationPipelineEnricherBefore(OlingoOperatorType.FILTER, eBefore)
+                .addExpandCustomAggregationPipelineEnricher(OlingoOperatorType.FILTER, eAfter1)
+                .addExpandCustomAggregationPipelineEnricherAfter(OlingoOperatorType.FILTER, eAfter2)
+                .addExpandCustomAggregationPipelineEnricher(OlingoOperatorType.TOP, CustomAggregationPipelineEnricherPosition.BEFORE, ePosBefore)
+                .build()
+
+        def contextCopy = DefaultUrlParserContext.builder()
+                .withDefaultUrlParserContext(context1)
+                .build()
+
+        def contextMutatedCopy = DefaultUrlParserContext.builder()
+                .withDefaultUrlParserContext(context1)
+                .addRootCustomAggregationPipelineEnricherAfter(OlingoOperatorType.SKIP, gAfter1)
+                .build()
+
+        def contextDifferentGlobal = DefaultUrlParserContext.builder()
+                .withDefaultUrlParserContext(context1)
+                .withGlobalCustomAggregationPipelineEnrichers(null)
+                .build()
+
+        def contextDifferentRoot = DefaultUrlParserContext.builder()
+                .withDefaultUrlParserContext(context1)
+                .withRootCustomAggregationPipelineEnrichers([:])
+                .build()
+
+        def contextDifferentExpand = DefaultUrlParserContext.builder()
+                .withDefaultUrlParserContext(context1)
+                .withExpandCustomAggregationPipelineEnrichers([:])
+                .build()
+
+        then:
+        context1.getGlobalCustomAggregationPipelineEnrichers().get(OlingoOperatorType.FILTER).getBefore() == [gBefore]
+        context1.getGlobalCustomAggregationPipelineEnrichers().get(OlingoOperatorType.FILTER).getAfter() == [gAfter1, gAfter2]
+        context1.getGlobalCustomAggregationPipelineEnrichers().get(OlingoOperatorType.ORDERBY).getBefore() == [gPosBefore]
+
+        context1.getRootCustomAggregationPipelineEnrichers().get(OlingoOperatorType.FILTER).getBefore() == [rBefore]
+        context1.getRootCustomAggregationPipelineEnrichers().get(OlingoOperatorType.FILTER).getAfter() == [rAfter1, rAfter2]
+        context1.getRootCustomAggregationPipelineEnrichers().get(OlingoOperatorType.SELECT).getBefore() == [rPosBefore]
+
+        context1.getExpandCustomAggregationPipelineEnrichers().get(OlingoOperatorType.FILTER).getBefore() == [eBefore]
+        context1.getExpandCustomAggregationPipelineEnrichers().get(OlingoOperatorType.FILTER).getAfter() == [eAfter1, eAfter2]
+        context1.getExpandCustomAggregationPipelineEnrichers().get(OlingoOperatorType.TOP).getBefore() == [ePosBefore]
+
+        // Mutating copy builder does not affect original context
+        !context1.getRootCustomAggregationPipelineEnrichers().containsKey(OlingoOperatorType.SKIP)
+        contextMutatedCopy.getRootCustomAggregationPipelineEnrichers().containsKey(OlingoOperatorType.SKIP)
+
+        context1 == contextCopy
+        context1.hashCode() == contextCopy.hashCode()
+        context1 != contextMutatedCopy
+        context1 != contextDifferentGlobal
+        context1 != contextDifferentRoot
+        context1 != contextDifferentExpand
+
+        context1.toString().contains("globalCustomAggregationPipelineEnrichers=")
+        context1.toString().contains("rootCustomAggregationPipelineEnrichers=")
+        context1.toString().contains("expandCustomAggregationPipelineEnrichers=")
+
+        when:
+        context1.getGlobalCustomAggregationPipelineEnrichers().put(OlingoOperatorType.APPLY, CustomAggregationPipelineEnrichers.EMPTY)
+        then:
+        thrown(UnsupportedOperationException)
+
+        when:
+        context1.getRootCustomAggregationPipelineEnrichers().put(OlingoOperatorType.APPLY, CustomAggregationPipelineEnrichers.EMPTY)
+        then:
+        thrown(UnsupportedOperationException)
+
+        when:
+        context1.getExpandCustomAggregationPipelineEnrichers().put(OlingoOperatorType.APPLY, CustomAggregationPipelineEnrichers.EMPTY)
+        then:
+        thrown(UnsupportedOperationException)
+    }
+
+    def "should throw IllegalArgumentException for null enricher arguments in DefaultUrlParserContext builder"() {
+        given:
+        CustomAggregationPipelineEnricher enricher = { uri, ctx -> null }
+
+        when:
+        DefaultUrlParserContext.builder().addGlobalCustomAggregationPipelineEnricher(null, enricher)
+        then:
+        thrown(IllegalArgumentException)
+
+        when:
+        DefaultUrlParserContext.builder().addGlobalCustomAggregationPipelineEnricher(OlingoOperatorType.FILTER, null, enricher)
+        then:
+        thrown(IllegalArgumentException)
+
+        when:
+        DefaultUrlParserContext.builder().addGlobalCustomAggregationPipelineEnricher(OlingoOperatorType.FILTER, CustomAggregationPipelineEnricherPosition.BEFORE, null)
+        then:
+        thrown(IllegalArgumentException)
+
+        when:
+        DefaultUrlParserContext.builder().addRootCustomAggregationPipelineEnricherBefore(null, enricher)
+        then:
+        thrown(IllegalArgumentException)
+
+        when:
+        DefaultUrlParserContext.builder().addRootCustomAggregationPipelineEnricherAfter(OlingoOperatorType.FILTER, null)
+        then:
+        thrown(IllegalArgumentException)
+
+        when:
+        DefaultUrlParserContext.builder().addExpandCustomAggregationPipelineEnricherBefore(null, enricher)
+        then:
+        thrown(IllegalArgumentException)
+
+        when:
+        DefaultUrlParserContext.builder().addExpandCustomAggregationPipelineEnricherAfter(OlingoOperatorType.FILTER, null)
+        then:
+        thrown(IllegalArgumentException)
+
+        when:
+        DefaultUrlParserContext.builder().withGlobalCustomAggregationPipelineEnrichers([(null): CustomAggregationPipelineEnrichers.EMPTY])
+        then:
+        thrown(IllegalArgumentException)
+
+        when:
+        DefaultUrlParserContext.builder().withRootCustomAggregationPipelineEnrichers([(null): CustomAggregationPipelineEnrichers.EMPTY])
+        then:
+        thrown(IllegalArgumentException)
+
+        when:
+        DefaultUrlParserContext.builder().withExpandCustomAggregationPipelineEnrichers([(null): CustomAggregationPipelineEnrichers.EMPTY])
         then:
         thrown(IllegalArgumentException)
     }
