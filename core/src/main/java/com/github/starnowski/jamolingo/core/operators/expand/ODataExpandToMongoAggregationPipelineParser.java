@@ -50,12 +50,25 @@ import org.bson.conversions.Bson;
  * levels option. Custom aggregation pipeline enrichers registered on {@link ExpandParserContext}
  * (in the expand or global scope) execute within $lookup inner pipelines, with expand-scoped
  * enrichers taking priority over global enrichers per operator type and position. Because
- * $graphLookup stages do not have an inner document-level aggregation pipeline, enrichers do not
- * apply to $graphLookup stages themselves (though nested $lookup expands underneath a $graphLookup
- * still execute enrichers). Callers requiring enrichers on multi-level expands should enable {@link
+ * $graphLookup stages do not have an inner document-level aggregation pipeline, configuring
+ * expand-applicable custom enrichers when an expand item is handled by $graphLookup throws {@link
+ * CannotHandleExpandWithCustomEnrichersByGraphLookupException}. Callers requiring enrichers on
+ * multi-level expands should enable {@link
  * DefaultExpandParserContext.Builder#withUseLookupForLevelGreaterThanOne(boolean)}.
  */
 public class ODataExpandToMongoAggregationPipelineParser {
+
+  private static final Set<OlingoOperatorType> EXPAND_SUPPORTED_ENRICHER_OPERATOR_TYPES =
+      Collections.unmodifiableSet(
+          EnumSet.of(
+              OlingoOperatorType.APPLY,
+              OlingoOperatorType.SEARCH,
+              OlingoOperatorType.FILTER,
+              OlingoOperatorType.ORDERBY,
+              OlingoOperatorType.SKIP,
+              OlingoOperatorType.TOP,
+              OlingoOperatorType.EXPAND,
+              OlingoOperatorType.SELECT));
 
   /** Suffix for $graphLookup depth variable. */
   public static final String ODATA_GRAPHLOOKUP_STAGE_DEPTH_VARIABLE_SUFFIX =
@@ -96,9 +109,10 @@ public class ODataExpandToMongoAggregationPipelineParser {
    * corresponding to the generated pipeline stages.
    *
    * <p>Custom aggregation pipeline enrichers registered on {@code expandParserContext} execute
-   * inside $lookup pipelines with a null {@link UriInfo}. When multi-level expands require
-   * enrichers, enable {@code useLookupForLevelGreaterThanOne} on the context because $graphLookup
-   * stages have no inner aggregation pipeline.
+   * inside $lookup pipelines with a null {@link UriInfo}. When expand-applicable custom enrichers
+   * are configured and an expand item is handled by $graphLookup, {@link
+   * CannotHandleExpandWithCustomEnrichersByGraphLookupException} is thrown; enable {@code
+   * useLookupForLevelGreaterThanOne} on the context when multi-level expands require enrichers.
    *
    * @param expandOption the expand option to parse
    * @param expandParserContext the expand parser context
@@ -107,6 +121,9 @@ public class ODataExpandToMongoAggregationPipelineParser {
    * @throws ODataApplicationException if an error occurs during parsing
    * @throws CannotHandleExpandWithApplyByGraphLookupException if an expand item contains an inner
    *     $apply option and is configured to be handled by the $graphLookup stage
+   * @throws CannotHandleExpandWithCustomEnrichersByGraphLookupException if expand-applicable custom
+   *     aggregation pipeline enrichers are configured and an expand item is handled by the
+   *     $graphLookup stage
    */
   public ExpandOperatorResult parse(
       ExpandOption expandOption, ExpandParserContext expandParserContext)
@@ -123,9 +140,10 @@ public class ODataExpandToMongoAggregationPipelineParser {
    *
    * <p>Custom aggregation pipeline enrichers execute within $lookup inner pipelines with
    * expand-scoped enrichers overriding global enrichers per operator type and position. Because
-   * $graphLookup stages do not support an inner document-level aggregation pipeline, callers
-   * requiring enrichers on multi-level expands should enable {@code
-   * useLookupForLevelGreaterThanOne} on the context.
+   * $graphLookup stages do not support an inner document-level aggregation pipeline, configuring
+   * expand-applicable enrichers when an expand item is handled by $graphLookup throws {@link
+   * CannotHandleExpandWithCustomEnrichersByGraphLookupException}; callers requiring enrichers on
+   * multi-level expands should enable {@code useLookupForLevelGreaterThanOne} on the context.
    *
    * @param uriInfo the parsed OData URI information passed to custom enrichers (may be null)
    * @param expandOption the expand option to parse
@@ -135,6 +153,9 @@ public class ODataExpandToMongoAggregationPipelineParser {
    * @throws ODataApplicationException if an error occurs during parsing
    * @throws CannotHandleExpandWithApplyByGraphLookupException if an expand item contains an inner
    *     $apply option and is configured to be handled by the $graphLookup stage
+   * @throws CannotHandleExpandWithCustomEnrichersByGraphLookupException if expand-applicable custom
+   *     aggregation pipeline enrichers are configured and an expand item is handled by the
+   *     $graphLookup stage
    */
   public ExpandOperatorResult parse(
       UriInfo uriInfo, ExpandOption expandOption, ExpandParserContext expandParserContext)
@@ -575,6 +596,9 @@ public class ODataExpandToMongoAggregationPipelineParser {
         }
         if (eOption.getApplyOption() != null) {
           throw new CannotHandleExpandWithApplyByGraphLookupException(currentPath);
+        }
+        if (hasCustomEnrichers(expandParserContext)) {
+          throw new CannotHandleExpandWithCustomEnrichersByGraphLookupException(currentPath);
         }
         // TODO Add default behaviour when $level value is larger than max then thrown an exception
         // TODO Add custom behaviour when $level value is larger than max then set the $level value
@@ -1052,8 +1076,11 @@ public class ODataExpandToMongoAggregationPipelineParser {
     if (enrichersMap == null || enrichersMap.isEmpty()) {
       return false;
     }
-    for (CustomAggregationPipelineEnrichers enrichers : enrichersMap.values()) {
-      if (enrichers != null && !enrichers.isEmpty()) {
+    for (Map.Entry<OlingoOperatorType, CustomAggregationPipelineEnrichers> entry :
+        enrichersMap.entrySet()) {
+      if (EXPAND_SUPPORTED_ENRICHER_OPERATOR_TYPES.contains(entry.getKey())
+          && entry.getValue() != null
+          && !entry.getValue().isEmpty()) {
         return true;
       }
     }
