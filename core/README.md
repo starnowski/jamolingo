@@ -64,7 +64,7 @@ The `$filter` operator allows clients to filter a collection of resources. The `
     - **Collection count:** `/$count`.
 - Handles nested property paths, complex types, and navigation property paths (single-valued, multi-hop, navigation properties nested inside complex types, entity `null` comparisons, and collection-valued navigation properties via `any()`, `all()`, and `/$count`).
 - Reports all referenced navigation properties via `getUsedNavigationProperties()`.
-- Supports mapping overrides for MongoDB field names and nested structures (e.g., wrapper objects).
+- Supports mapping overrides for MongoDB field names, nested structures (e.g., wrapper objects), and MongoDB type hints (such as `"objectId"` / `"ObjectId"` via `MongoPathResolution#getType()`).
 
 **Usage:**
 
@@ -374,6 +374,42 @@ List<Bson> stages = result.getStageObjects();
 // e.g. collection.aggregate(stages);
 ```
 
+#### Entity Key Predicates
+
+OData single-entity and navigation-origin URLs (such as `Products('507f1f77bcf86cd799439011')`, `OrderItems(OrderId=101,Line=2)`, or `Products(@p1)?@p1='507f1f77bcf86cd799439011'`) identify entities using key predicates. The `core` module translates these key predicates into a MongoDB `$match` aggregation stage and raw BSON filter query document.
+
+**Translation Details:**
+- Translates single key predicates into `{ "<mongoPath>": <typedValue> }` and composite key predicates into `{ "$and": [ { "<mongoPath1>": <typedValue1> }, ... ] }`, wrapped in a `$match` stage.
+- Exposes both the raw filter document (`getQueryObject()`, suitable for `collection.find(...)`) and the `$match` stage (`getStageObject()` / `getStageObjects()`, suitable for `collection.aggregate(...)`), along with `getUsedMongoDocumentProperties()` and `OlingoOperatorType.KEY_PREDICATE`.
+- Reuses `EdmPropertyMongoPathResolver` (supporting flat fields, nested `_id.*` subdocuments, and `rootMongoPath`), `LiteralToBsonConverter`, and `ODataToBsonConverter` so type conversions match `$filter`.
+- Honors mapped MongoDB type hints from `MongoPathResolution#getType()` (such as `"objectId"` / `"ObjectId"` with hex validation) over the EDM type.
+- Supports all OData primitive key types (`Edm.String` including UTF-8 and doubled single quotes `''`, `Edm.Int32`, `Edm.Int64`, `Edm.Guid`, `Edm.Date`, `Edm.DateTimeOffset` with `Z` or numeric timezone offsets, etc.), parameter aliases (`@p1`), and navigation-origin URIs (e.g. `Products('...')/category`).
+- Accepts `UriInfo`, `UriResourceEntitySet`, or `(EdmEntityType, List<UriParameter>, ...)` overloads, returning `DefaultKeyPredicateOperatorResult.empty()` when no key predicates are present and throwing `ODataApplicationException` (HTTP `400 Bad Request`) for invalid key properties, duplicates, unresolved aliases, or malformed literals.
+
+**Usage:**
+
+The `ODataKeyPredicatesToMongoMatchParser` class is responsible for this translation.
+
+```java
+import com.github.starnowski.jamolingo.core.api.EdmMongoContextFacade;
+import com.github.starnowski.jamolingo.core.operators.key.KeyPredicateOperatorResult;
+import com.github.starnowski.jamolingo.core.operators.key.ODataKeyPredicatesToMongoMatchParser;
+import org.apache.olingo.server.api.uri.UriInfo;
+import org.bson.conversions.Bson;
+import java.util.List;
+
+// 1. Initialize the parser
+ODataKeyPredicatesToMongoMatchParser keyParser = new ODataKeyPredicatesToMongoMatchParser();
+
+// 2. Parse key predicates from UriInfo (or UriResourceEntitySet / EdmEntityType + List<UriParameter>)
+KeyPredicateOperatorResult result = keyParser.parse(uriInfo, contextFacade);
+
+// 3. Use as a find() filter or as a $match aggregation stage
+Bson findFilter = result.getQueryObject();
+List<Bson> matchStages = result.getStageObjects();
+// e.g. collection.find(findFilter) or collection.aggregate(matchStages)
+```
+
 ### OData System Query Options Processing Order
 
 According to the [OData Version 4.01 Part 1: Protocol](https://docs.oasis-open.org/odata/odata/v4.01/os/part1-protocol/odata-v4.01-os-part1-protocol.html) (Section 11.2.6, *Querying Collections*) and the [OData Extension for Data Aggregation Version 4.0](https://docs.oasis-open.org/odata/odata-data-aggregation-ext/v4.0/odata-data-aggregation-ext-v4.0.html) (*Evaluating `$apply`*), the result of a request must be as if system query options are evaluated in the following logical order:
@@ -406,11 +442,12 @@ The `UrlParser` class (`com.github.starnowski.jamolingo.core.operators.url.UrlPa
 
 **Key Details:**
 - `UrlResult` implements `OlingoOperatorResult` and populates `getNestedOperatorResults()` with the ordered operator results that contributed stages.
-- `UrlParserContext` (`DefaultUrlParserContext`) accepts one or more modes via `addMode(UrlParserMode...)` (defaulting to `UrlParserMode.LIST`), optional `EdmMongoContextFacade`, custom `countFieldName` (default `"count"`), optional per-operator contexts/parsers (`MongoFilterVisitorCommonContext`, `OdataOrderByToMongoSortParserContext`, `OdataSelectToMongoProjectParserContext`, `ExpandParserContext`, Atlas/lookup search parsers & options, `ApplySearchToMongoPipelineParser`), optional `NavigationPropertyLookupContext`, and `AutoNavigationLookupsStageBuilderConfig` (`DefaultAutoNavigationLookupsStageBuilderConfig`).
+- `UrlParserContext` (`DefaultUrlParserContext`) accepts one or more modes via `addMode(UrlParserMode...)` (defaulting to `UrlParserMode.LIST`), optional `EdmMongoContextFacade`, custom `countFieldName` (default `"count"`), optional per-operator contexts/parsers (`MongoFilterVisitorCommonContext`, `OdataOrderByToMongoSortParserContext`, `OdataSelectToMongoProjectParserContext`, `ExpandParserContext`, Atlas/lookup search parsers & options, `ApplySearchToMongoPipelineParser`), optional `NavigationPropertyLookupContext`, `AutoNavigationLookupsStageBuilderConfig` (`DefaultAutoNavigationLookupsStageBuilderConfig`), and `includeKeyPredicates` (`withIncludeKeyPredicates(boolean)`, defaulting to `false`).
+- **Opt-in entity key predicates**: Translating root `UriResourceEntitySet` key predicates into a `KEY_PREDICATE` `$match` stage is **disabled by default** (`isIncludeKeyPredicates() == false`) for backward compatibility. When enabled via `withIncludeKeyPredicates(true)`, `UrlParser` prepends the key-predicate `$match` stage across `LIST`, `COUNT`, and `LIST_COUNT` modes; when `$search` is also present without `$apply` and uses a primary search parser, `$search` remains at stage 0 and the key-predicate `$match` stage is emitted immediately after it to preserve MongoDB's `$search`-first rule.
 - **Opt-in automatic navigation lookups**: Automatic `$lookup`/`$unwind` (and temporary `$unset`) stage generation when `$apply`, `$filter`, `$orderby`, or `$select` reference navigation properties is **disabled by default** even if `NavigationPropertyLookupContext` is configured. To enable it per operator, configure `DefaultAutoNavigationLookupsStageBuilderConfig` (`withSelect(boolean)`, `withFilter(boolean)`, `withOrder(boolean)`, `withApply(boolean)` — all default to `false`) on `DefaultUrlParserContext`.
 - When `$search` follows earlier stages (such as `$apply` or a `BEFORE APPLY` / `AFTER APPLY` / `BEFORE SEARCH` custom enricher), `UrlParser` automatically delegates to the configured `ODataSearchToMongoAtlasSearchLookupParser`.
 - When both `$expand` and `$select` (non-wildcard) are present, expanded root fields are preserved in the `$project` stage.
-- **Custom Aggregation Pipeline Enrichers (`CustomAggregationPipelineEnricher`)**: Register custom handlers via `DefaultUrlParserContext.Builder` to inject stages `BEFORE` or `AFTER` any OData operator (`APPLY`, `SEARCH`, `FILTER`, `COUNT`, `ORDERBY`, `SKIP`, `TOP`, `EXPAND`, `SELECT`) or mode pipeline (`URL_LIST`, `URL_COUNT`, `URL_LIST_COUNT`) across three scopes:
+- **Custom Aggregation Pipeline Enrichers (`CustomAggregationPipelineEnricher`)**: Register custom handlers via `DefaultUrlParserContext.Builder` to inject stages `BEFORE` or `AFTER` any OData operator (`KEY_PREDICATE`, `APPLY`, `SEARCH`, `FILTER`, `COUNT`, `ORDERBY`, `SKIP`, `TOP`, `EXPAND`, `SELECT`) or mode pipeline (`URL_LIST`, `URL_COUNT`, `URL_LIST_COUNT`) across three scopes:
     - **Global** (`addGlobalCustomAggregationPipelineEnricher*`): Fallback scope executed in both root `UrlParser` processing and `$expand` (`$lookup`) processing when no higher-priority scope-specific enricher is registered for that `(OlingoOperatorType, position)`.
     - **Root** (`addRootCustomAggregationPipelineEnricher*`): Executed only during root `UrlParser` processing; overrides `Global` for any `(OlingoOperatorType, position)` slot where one or more `Root` enrichers are registered.
     - **Expand** (`addExpandCustomAggregationPipelineEnricher*`): Executed only during `$expand` (`$lookup`) processing; overrides `Global` for any `(OlingoOperatorType, position)` slot where one or more `Expand` enrichers are registered.
@@ -433,6 +470,8 @@ import org.bson.conversions.Bson;
 UrlParser parser = new UrlParser();
 UrlParserContext context = DefaultUrlParserContext.builder()
     .addMode(UrlParserMode.LIST, UrlParserMode.COUNT)
+    // Optional: include root entity key predicate $match stage (defaults to false)
+    .withIncludeKeyPredicates(true)
     // Optional: opt-in to automatic navigation property $lookup/$unset stages per operator (all default to false)
     .withAutoNavigationLookupsStageBuilderConfig(
         DefaultAutoNavigationLookupsStageBuilderConfig.builder()

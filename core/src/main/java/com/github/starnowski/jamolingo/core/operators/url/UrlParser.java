@@ -77,11 +77,12 @@ import org.bson.conversions.Bson;
  * Default parser that processes supported OData system query parameters from a {@link UriInfo} in
  * the logical evaluation order defined by the OData v4.01 Protocol and OData Extension for Data
  * Aggregation v4.0: $apply (including compute), $search, $filter, $count, $orderby, $skip, $top,
- * $expand, and $select. Custom aggregation pipeline enrichers registered on {@link
- * UrlParserContext} can inject stages before and after each operator (and mode pipeline), with
- * root-scoped enrichers overriding global enrichers at root and expand-scoped enrichers overriding
- * global enrichers inside $expand. Note: the $format query parameter is not supported yet and is
- * currently ignored.
+ * $expand, and $select. When {@link UrlParserContext#isIncludeKeyPredicates()} is enabled, root
+ * entity key predicates are also translated into a $match stage while preserving MongoDB's
+ * $search-first rule. Custom aggregation pipeline enrichers registered on {@link UrlParserContext}
+ * can inject stages before and after each operator (and mode pipeline), with root-scoped enrichers
+ * overriding global enrichers at root and expand-scoped enrichers overriding global enrichers
+ * inside $expand. Note: the $format query parameter is not supported yet and is currently ignored.
  */
 public class UrlParser {
 

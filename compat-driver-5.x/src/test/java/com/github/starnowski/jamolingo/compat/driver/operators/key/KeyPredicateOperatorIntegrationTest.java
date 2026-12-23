@@ -225,8 +225,8 @@ public class KeyPredicateOperatorIntegrationTest extends AbstractItTest {
     ODataExpandToMongoAggregationPipelineParser.DefaultExpandParserContext expandContext =
         ODataExpandToMongoAggregationPipelineParser.DefaultExpandParserContext.builder()
             .withRootEdmMongoContextFacade(orderItemFacade)
-            .withEDMTypeMapping(Map.of("MyService.Product", productFacade))
-            .withEDMTablesToMongoDBCollections(
+            .withEdmTypeMapping(Map.of("MyService.Product", productFacade))
+            .withEdmTablesToMongoDBCollections(
                 Map.of(new KeyValue<>("MyService", "Product"), PRODUCTS_COLLECTION))
             .build();
 
