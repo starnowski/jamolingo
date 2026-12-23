@@ -8,18 +8,24 @@ public class DefaultLiteralToBsonConverter implements LiteralToBsonConverter {
   @Override
   public Bson convert(Literal literal) {
     String text = literal.getText();
-    if ("null".equals(text)) {
+    if (text == null || "null".equals(text)) {
       return literal(null);
     }
-    if (text.startsWith("'") && text.endsWith("'")) {
-      return literal(text.substring(1, text.length() - 1)); // placeholder, field comes later
+    if (text.length() >= 2 && text.startsWith("'") && text.endsWith("'")) {
+      return literal(
+          text.substring(1, text.length() - 1)
+              .replace("''", "'")); // placeholder, field comes later
     }
     try {
       return literal(Integer.parseInt(text));
     } catch (NumberFormatException e) {
       try {
-        return literal(Double.parseDouble(text));
-      } catch (NumberFormatException ignored) {
+        return literal(Long.parseLong(text));
+      } catch (NumberFormatException e2) {
+        try {
+          return literal(Double.parseDouble(text));
+        } catch (NumberFormatException ignored) {
+        }
       }
     }
     return literal(text);

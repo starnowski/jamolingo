@@ -116,6 +116,11 @@ public class DefaultEdmMongoContextFacade
     public String getMongoPath() {
       return rootMongoPath + "." + originalMongoPathResolution.getMongoPath();
     }
+
+    @Override
+    public String getType() {
+      return originalMongoPathResolution.getType();
+    }
   }
 
   /** Builder for DefaultEdmMongoContextFacade. */

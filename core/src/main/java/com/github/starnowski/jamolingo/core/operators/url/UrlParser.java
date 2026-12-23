@@ -27,6 +27,8 @@ import com.github.starnowski.jamolingo.core.operators.filter.DefaultMongoFilterV
 import com.github.starnowski.jamolingo.core.operators.filter.FilterOperatorResult;
 import com.github.starnowski.jamolingo.core.operators.filter.MongoFilterVisitorCommonContext;
 import com.github.starnowski.jamolingo.core.operators.filter.ODataFilterToMongoMatchParser;
+import com.github.starnowski.jamolingo.core.operators.key.KeyPredicateOperatorResult;
+import com.github.starnowski.jamolingo.core.operators.key.ODataKeyPredicatesToMongoMatchParser;
 import com.github.starnowski.jamolingo.core.operators.orderby.DefaultOdataOrderByToMongoSortParserContext;
 import com.github.starnowski.jamolingo.core.operators.orderby.OdataOrderByToMongoSortParser;
 import com.github.starnowski.jamolingo.core.operators.orderby.OdataOrderByToMongoSortParserContext;
@@ -75,11 +77,12 @@ import org.bson.conversions.Bson;
  * Default parser that processes supported OData system query parameters from a {@link UriInfo} in
  * the logical evaluation order defined by the OData v4.01 Protocol and OData Extension for Data
  * Aggregation v4.0: $apply (including compute), $search, $filter, $count, $orderby, $skip, $top,
- * $expand, and $select. Custom aggregation pipeline enrichers registered on {@link
- * UrlParserContext} can inject stages before and after each operator (and mode pipeline), with
- * root-scoped enrichers overriding global enrichers at root and expand-scoped enrichers overriding
- * global enrichers inside $expand. Note: the $format query parameter is not supported yet and is
- * currently ignored.
+ * $expand, and $select. When {@link UrlParserContext#isIncludeKeyPredicates()} is enabled, root
+ * entity key predicates are also translated into a $match stage while preserving MongoDB's
+ * $search-first rule. Custom aggregation pipeline enrichers registered on {@link UrlParserContext}
+ * can inject stages before and after each operator (and mode pipeline), with root-scoped enrichers
+ * overriding global enrichers at root and expand-scoped enrichers overriding global enrichers
+ * inside $expand. Note: the $format query parameter is not supported yet and is currently ignored.
  */
 public class UrlParser {
 
@@ -113,12 +116,13 @@ public class UrlParser {
   private final OdataTopToMongoLimitParser topParser;
   private final ODataExpandToMongoAggregationPipelineParser expandParser;
   private final OdataSelectToMongoProjectParser selectParser;
+  private final ODataKeyPredicatesToMongoMatchParser keyPredicatesParser;
   private final UsedNavigationPropertyLookupStagesBuilder navigationLookupStagesBuilder;
   private final UsedNavigationPropertyUnsetStagesBuilder navigationUnsetStagesBuilder;
 
   /** Constructs a new UrlParser with default delegate operator parsers. */
   public UrlParser() {
-    this(null, null, null, null, null, null, null);
+    this(null, null, null, null, null, null, null, null);
   }
 
   /**
@@ -141,6 +145,39 @@ public class UrlParser {
       OdataTopToMongoLimitParser topParser,
       ODataExpandToMongoAggregationPipelineParser expandParser,
       OdataSelectToMongoProjectParser selectParser) {
+    this(
+        filterParser,
+        countParser,
+        orderByParser,
+        skipParser,
+        topParser,
+        expandParser,
+        selectParser,
+        null);
+  }
+
+  /**
+   * Constructs a new UrlParser with custom delegate operator parsers including key-predicate
+   * translation. Any null parser argument falls back to its default implementation.
+   *
+   * @param filterParser the $filter parser
+   * @param countParser the $count parser
+   * @param orderByParser the $orderby parser
+   * @param skipParser the $skip parser
+   * @param topParser the $top parser
+   * @param expandParser the $expand parser
+   * @param selectParser the $select parser
+   * @param keyPredicatesParser the entity key predicate parser
+   */
+  public UrlParser(
+      ODataFilterToMongoMatchParser filterParser,
+      OdataCountToMongoCountParser countParser,
+      OdataOrderByToMongoSortParser orderByParser,
+      OdataSkipToMongoSkipParser skipParser,
+      OdataTopToMongoLimitParser topParser,
+      ODataExpandToMongoAggregationPipelineParser expandParser,
+      OdataSelectToMongoProjectParser selectParser,
+      ODataKeyPredicatesToMongoMatchParser keyPredicatesParser) {
     this.filterParser = filterParser != null ? filterParser : new ODataFilterToMongoMatchParser();
     this.countParser = countParser != null ? countParser : new OdataCountToMongoCountParser();
     this.orderByParser =
@@ -150,6 +187,10 @@ public class UrlParser {
     this.expandParser =
         expandParser != null ? expandParser : new ODataExpandToMongoAggregationPipelineParser();
     this.selectParser = selectParser != null ? selectParser : new OdataSelectToMongoProjectParser();
+    this.keyPredicatesParser =
+        keyPredicatesParser != null
+            ? keyPredicatesParser
+            : new ODataKeyPredicatesToMongoMatchParser();
     this.navigationLookupStagesBuilder = new UsedNavigationPropertyLookupStagesBuilder();
     this.navigationUnsetStagesBuilder = new UsedNavigationPropertyUnsetStagesBuilder();
   }
@@ -297,12 +338,37 @@ public class UrlParser {
       throws ODataApplicationException, ExpressionVisitException {
     List<OlingoOperatorResult> results = new ArrayList<>();
 
+    MongoFilterVisitorCommonContext effectiveFilterContext =
+        context.getFilterVisitorCommonContext() != null
+            ? context.getFilterVisitorCommonContext()
+            : DefaultMongoFilterVisitorCommonContext.builder().build();
+
+    ApplyOption applyOption = uriInfo.getApplyOption();
+    boolean hasApplyOption =
+        applyOption != null
+            && applyOption.getApplyItems() != null
+            && !applyOption.getApplyItems().isEmpty();
+    SearchOption searchOption = uriInfo.getSearchOption();
+
+    KeyPredicateOperatorResult keyPredicateResult = null;
+    boolean deferKeyPredicatesAfterSearch = false;
+    if (context.isIncludeKeyPredicates()) {
+      keyPredicateResult =
+          keyPredicatesParser.parse(uriInfo, edmMongoContextFacade, effectiveFilterContext);
+      // Preserve MongoDB's $search-first rule when $search uses a primary search parser at stage 0
+      deferKeyPredicatesAfterSearch =
+          searchOption != null
+              && !hasApplyOption
+              && context.getSearchParser() != null
+              && !(context.getSearchParser() instanceof ODataSearchToMongoAtlasSearchLookupParser);
+      if (!deferKeyPredicatesAfterSearch) {
+        appendKeyPredicateStages(uriInfo, context, keyPredicateResult, results);
+      }
+    }
+
     // 1. $apply (including compute(...))
     ApplyOperatorResult applyResult = null;
-    ApplyOption applyOption = uriInfo.getApplyOption();
-    if (applyOption != null
-        && applyOption.getApplyItems() != null
-        && !applyOption.getApplyItems().isEmpty()) {
+    if (hasApplyOption) {
       ApplySearchToMongoPipelineParser applySearchParser = resolveApplySearchParser(context);
       ODataApplyToMongoAggregationPipelineParser applyParser =
           new ODataApplyToMongoAggregationPipelineParser(applySearchParser, expandParser);
@@ -339,7 +405,6 @@ public class UrlParser {
         OlingoOperatorType.SEARCH,
         CustomAggregationPipelineEnricherPosition.BEFORE,
         results);
-    SearchOption searchOption = uriInfo.getSearchOption();
     if (searchOption != null) {
       boolean hasEarlierStages = hasAnyStages(results);
       SearchOperatorResult searchResult =
@@ -355,15 +420,16 @@ public class UrlParser {
         CustomAggregationPipelineEnricherPosition.AFTER,
         results);
 
+    if (deferKeyPredicatesAfterSearch) {
+      appendKeyPredicateStages(uriInfo, context, keyPredicateResult, results);
+    }
+
     // 3. $filter
     FilterOperatorResult filterResult = null;
     if (uriInfo.getFilterOption() != null) {
-      MongoFilterVisitorCommonContext filterContext =
-          context.getFilterVisitorCommonContext() != null
-              ? context.getFilterVisitorCommonContext()
-              : DefaultMongoFilterVisitorCommonContext.builder().build();
       filterResult =
-          filterParser.parse(uriInfo.getFilterOption(), edmMongoContextFacade, filterContext);
+          filterParser.parse(
+              uriInfo.getFilterOption(), edmMongoContextFacade, effectiveFilterContext);
     }
     runRootEnrichers(
         uriInfo,
@@ -390,6 +456,28 @@ public class UrlParser {
         results);
 
     return results;
+  }
+
+  private static void appendKeyPredicateStages(
+      UriInfo uriInfo,
+      UrlParserContext context,
+      KeyPredicateOperatorResult keyPredicateResult,
+      List<OlingoOperatorResult> targetResults) {
+    runRootEnrichers(
+        uriInfo,
+        context,
+        OlingoOperatorType.KEY_PREDICATE,
+        CustomAggregationPipelineEnricherPosition.BEFORE,
+        targetResults);
+    if (hasStages(keyPredicateResult)) {
+      targetResults.add(keyPredicateResult);
+    }
+    runRootEnrichers(
+        uriInfo,
+        context,
+        OlingoOperatorType.KEY_PREDICATE,
+        CustomAggregationPipelineEnricherPosition.AFTER,
+        targetResults);
   }
 
   private ApplySearchToMongoPipelineParser resolveApplySearchParser(UrlParserContext context) {

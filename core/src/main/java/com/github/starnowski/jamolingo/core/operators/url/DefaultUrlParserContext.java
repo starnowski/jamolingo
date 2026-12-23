@@ -47,6 +47,7 @@ public class DefaultUrlParserContext implements UrlParserContext {
       rootCustomAggregationPipelineEnrichers;
   private final Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
       expandCustomAggregationPipelineEnrichers;
+  private final boolean includeKeyPredicates;
 
   /**
    * Constructs a new DefaultUrlParserContext with automatic navigation lookups disabled by default.
@@ -195,6 +196,74 @@ public class DefaultUrlParserContext implements UrlParserContext {
           rootCustomAggregationPipelineEnrichers,
       Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
           expandCustomAggregationPipelineEnrichers) {
+    this(
+        modes,
+        edmMongoContextFacade,
+        countFieldName,
+        filterVisitorCommonContext,
+        orderByParserContext,
+        selectParserContext,
+        expandParserContext,
+        searchParser,
+        lookupSearchParser,
+        searchOptions,
+        applySearchToMongoPipelineParser,
+        navigationPropertyLookupContext,
+        autoNavigationLookupsStageBuilderConfig,
+        globalCustomAggregationPipelineEnrichers,
+        rootCustomAggregationPipelineEnrichers,
+        expandCustomAggregationPipelineEnrichers,
+        false);
+  }
+
+  /**
+   * Constructs a new DefaultUrlParserContext with custom aggregation pipeline enrichers and
+   * key-predicate inclusion control.
+   *
+   * @param modes the ordered collection of execution modes (defaults to LIST if null or empty)
+   * @param edmMongoContextFacade the EDM-to-MongoDB context facade
+   * @param countFieldName the count field name (defaults to "count" if null or empty)
+   * @param filterVisitorCommonContext the optional common context for $filter
+   * @param orderByParserContext the optional context for $orderby
+   * @param selectParserContext the optional context for $select
+   * @param expandParserContext the optional context for $expand
+   * @param searchParser the optional primary search parser
+   * @param lookupSearchParser the optional lookup search parser
+   * @param searchOptions the optional Atlas Search options
+   * @param applySearchToMongoPipelineParser the optional search parser for $apply search(...)
+   * @param navigationPropertyLookupContext the optional navigation property lookup context
+   * @param autoNavigationLookupsStageBuilderConfig the optional configuration for automatic
+   *     navigation property lookup stage building (defaults to all flags false if null)
+   * @param globalCustomAggregationPipelineEnrichers optional global custom enrichers map
+   * @param rootCustomAggregationPipelineEnrichers optional root custom enrichers map
+   * @param expandCustomAggregationPipelineEnrichers optional expand custom enrichers map
+   * @param includeKeyPredicates whether to translate root entity key predicates into a $match stage
+   * @throws IllegalArgumentException if modes contains a null element or any enricher map contains
+   *     a null key
+   */
+  public DefaultUrlParserContext(
+      Collection<UrlParserMode> modes,
+      EdmMongoContextFacade edmMongoContextFacade,
+      String countFieldName,
+      MongoFilterVisitorCommonContext filterVisitorCommonContext,
+      OdataOrderByToMongoSortParserContext orderByParserContext,
+      OdataSelectToMongoProjectParserContext selectParserContext,
+      ExpandParserContext expandParserContext,
+      ODataSearchToMongoTextSearchParser<
+              ODataSearchToMongoAtlasSearchOptions, ? extends SearchOperatorResult>
+          searchParser,
+      ODataSearchToMongoAtlasSearchLookupParser lookupSearchParser,
+      ODataSearchToMongoAtlasSearchOptions searchOptions,
+      ApplySearchToMongoPipelineParser applySearchToMongoPipelineParser,
+      NavigationPropertyLookupContext navigationPropertyLookupContext,
+      AutoNavigationLookupsStageBuilderConfig autoNavigationLookupsStageBuilderConfig,
+      Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+          globalCustomAggregationPipelineEnrichers,
+      Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+          rootCustomAggregationPipelineEnrichers,
+      Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
+          expandCustomAggregationPipelineEnrichers,
+      boolean includeKeyPredicates) {
     this.modes = copyModes(modes);
     this.edmMongoContextFacade = edmMongoContextFacade;
     this.countFieldName =
@@ -220,6 +289,7 @@ public class DefaultUrlParserContext implements UrlParserContext {
         CustomAggregationPipelineEnrichers.copyMap(rootCustomAggregationPipelineEnrichers);
     this.expandCustomAggregationPipelineEnrichers =
         CustomAggregationPipelineEnrichers.copyMap(expandCustomAggregationPipelineEnrichers);
+    this.includeKeyPredicates = includeKeyPredicates;
   }
 
   private static Set<UrlParserMode> copyModes(Collection<UrlParserMode> modes) {
@@ -322,11 +392,17 @@ public class DefaultUrlParserContext implements UrlParserContext {
   }
 
   @Override
+  public boolean isIncludeKeyPredicates() {
+    return includeKeyPredicates;
+  }
+
+  @Override
   public boolean equals(Object o) {
     if (this == o) return true;
     if (o == null || getClass() != o.getClass()) return false;
     DefaultUrlParserContext that = (DefaultUrlParserContext) o;
-    return Objects.equals(modes, that.modes)
+    return includeKeyPredicates == that.includeKeyPredicates
+        && Objects.equals(modes, that.modes)
         && Objects.equals(edmMongoContextFacade, that.edmMongoContextFacade)
         && Objects.equals(countFieldName, that.countFieldName)
         && Objects.equals(filterVisitorCommonContext, that.filterVisitorCommonContext)
@@ -367,7 +443,8 @@ public class DefaultUrlParserContext implements UrlParserContext {
         autoNavigationLookupsStageBuilderConfig,
         globalCustomAggregationPipelineEnrichers,
         rootCustomAggregationPipelineEnrichers,
-        expandCustomAggregationPipelineEnrichers);
+        expandCustomAggregationPipelineEnrichers,
+        includeKeyPredicates);
   }
 
   @Override
@@ -406,6 +483,8 @@ public class DefaultUrlParserContext implements UrlParserContext {
         + rootCustomAggregationPipelineEnrichers
         + ", expandCustomAggregationPipelineEnrichers="
         + expandCustomAggregationPipelineEnrichers
+        + ", includeKeyPredicates="
+        + includeKeyPredicates
         + '}';
   }
 
@@ -443,6 +522,7 @@ public class DefaultUrlParserContext implements UrlParserContext {
         rootCustomAggregationPipelineEnrichers = new LinkedHashMap<>();
     private final Map<OlingoOperatorType, CustomAggregationPipelineEnrichers>
         expandCustomAggregationPipelineEnrichers = new LinkedHashMap<>();
+    private boolean includeKeyPredicates;
 
     /** Creates a new Builder instance. */
     public Builder() {}
@@ -480,6 +560,7 @@ public class DefaultUrlParserContext implements UrlParserContext {
       this.expandCustomAggregationPipelineEnrichers.clear();
       this.expandCustomAggregationPipelineEnrichers.putAll(
           defaultUrlParserContext.expandCustomAggregationPipelineEnrichers);
+      this.includeKeyPredicates = defaultUrlParserContext.includeKeyPredicates;
       return this;
     }
 
@@ -926,6 +1007,18 @@ public class DefaultUrlParserContext implements UrlParserContext {
     }
 
     /**
+     * Configures whether entity key predicates from the root UriResourceEntitySet should be
+     * translated into a $match stage and included in the generated pipeline.
+     *
+     * @param includeKeyPredicates true to include key predicate $match stages, false otherwise
+     * @return this builder
+     */
+    public Builder withIncludeKeyPredicates(boolean includeKeyPredicates) {
+      this.includeKeyPredicates = includeKeyPredicates;
+      return this;
+    }
+
+    /**
      * Builds a new DefaultUrlParserContext instance.
      *
      * @return the created DefaultUrlParserContext
@@ -947,7 +1040,8 @@ public class DefaultUrlParserContext implements UrlParserContext {
           autoNavigationLookupsStageBuilderConfig,
           globalCustomAggregationPipelineEnrichers,
           rootCustomAggregationPipelineEnrichers,
-          expandCustomAggregationPipelineEnrichers);
+          expandCustomAggregationPipelineEnrichers,
+          includeKeyPredicates);
     }
   }
 }

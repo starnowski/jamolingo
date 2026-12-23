@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx">
+    <edmx:DataServices>
+        <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="MyService">
+            <EntityType Name="Product">
+                <Key>
+                    <PropertyRef Name="id" />
+                </Key>
+                <Property Name="id" Type="Edm.String" Nullable="false" />
+                <Property Name="name" Type="Edm.String" />
+                <Property Name="price" Type="Edm.Int32" />
+            </EntityType>
+            <EntityType Name="OrderItem">
+                <Key>
+                    <PropertyRef Name="OrderId" />
+                    <PropertyRef Name="Line" />
+                </Key>
+                <Property Name="OrderId" Type="Edm.Int32" Nullable="false" />
+                <Property Name="Line" Type="Edm.Int32" Nullable="false" />
+                <Property Name="productId" Type="Edm.String" />
+                <Property Name="quantity" Type="Edm.Int32" />
+                <NavigationProperty Name="Product" Type="MyService.Product">
+                    <ReferentialConstraint Property="productId" ReferencedProperty="id" />
+                </NavigationProperty>
+            </EntityType>
+            <EntityType Name="LongEntity">
+                <Key>
+                    <PropertyRef Name="id" />
+                </Key>
+                <Property Name="id" Type="Edm.Int64" Nullable="false" />
+                <Property Name="label" Type="Edm.String" />
+            </EntityType>
+            <EntityType Name="GuidEntity">
+                <Key>
+                    <PropertyRef Name="id" />
+                </Key>
+                <Property Name="id" Type="Edm.Guid" Nullable="false" />
+                <Property Name="label" Type="Edm.String" />
+            </EntityType>
+            <EntityContainer Name="Container">
+                <EntitySet Name="Products" EntityType="MyService.Product" />
+                <EntitySet Name="OrderItems" EntityType="MyService.OrderItem">
+                    <NavigationPropertyBinding Path="Product" Target="Products" />
+                </EntitySet>
+                <EntitySet Name="LongEntities" EntityType="MyService.LongEntity" />
+                <EntitySet Name="GuidEntities" EntityType="MyService.GuidEntity" />
+            </EntityContainer>
+        </Schema>
+    </edmx:DataServices>
+</edmx:Edmx>

@@ -28,6 +28,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+#### Core Module
+*   Added default `getType()` method to `com.github.starnowski.jamolingo.core.context.MongoPathResolution` [78](https://github.com/starnowski/jamolingo/issues/78)
+*   Added `KEY_PREDICATE` enum value to `com.github.starnowski.jamolingo.core.operators.OlingoOperatorType` [78](https://github.com/starnowski/jamolingo/issues/78)
+*   Added `com.github.starnowski.jamolingo.core.operators.key.KeyPredicateOperatorResult` and `com.github.starnowski.jamolingo.core.operators.key.DefaultKeyPredicateOperatorResult` (including `empty()` and `Builder`) types [78](https://github.com/starnowski/jamolingo/issues/78)
+*   Added `com.github.starnowski.jamolingo.core.operators.key.ODataKeyPredicatesToMongoMatchParser` type for translating OData single and composite entity key predicates into MongoDB `$match` stages and raw BSON filter queries [78](https://github.com/starnowski/jamolingo/issues/78)
+*   Added default `isIncludeKeyPredicates()` method to `com.github.starnowski.jamolingo.core.operators.url.UrlParserContext` and `com.github.starnowski.jamolingo.core.operators.url.DefaultUrlParserContext`, along with a 17-argument constructor and `withIncludeKeyPredicates(boolean)` builder method on `DefaultUrlParserContext.Builder` [78](https://github.com/starnowski/jamolingo/issues/78)
+*   Added 8-argument constructor accepting `com.github.starnowski.jamolingo.core.operators.key.ODataKeyPredicatesToMongoMatchParser` to `com.github.starnowski.jamolingo.core.operators.url.UrlParser` [78](https://github.com/starnowski/jamolingo/issues/78)
+
+### Changed
+
+#### Core Module
+*   Updated `com.github.starnowski.jamolingo.core.context.DefaultEntityPropertiesMongoPathContext` and `com.github.starnowski.jamolingo.core.context.DefaultEdmMongoContextFacade` to propagate `MongoPathEntry#getType()` via `MongoPathResolution#getType()` (including circular references and root path decoration) [78](https://github.com/starnowski/jamolingo/issues/78)
+*   Enhanced `com.github.starnowski.jamolingo.core.operators.filter.DefaultLiteralToBsonConverter` to unescape OData doubled single quotes (`''` to `'`) and parse 64-bit `Long` literals before falling back to `Double` [78](https://github.com/starnowski/jamolingo/issues/78)
+*   Enhanced `com.github.starnowski.jamolingo.core.operators.filter.DefaultODataToBsonConverter` to unwrap `BsonValue` wrappers, support case-insensitive `ObjectId` conversion with hex validation, validate/coerce numeric EDM types and `Edm.Boolean`, and parse `Edm.DateTimeOffset` with `OffsetDateTime.parse(...)` [78](https://github.com/starnowski/jamolingo/issues/78)
+*   Updated `com.github.starnowski.jamolingo.core.operators.filter.MongoFilterVisitor` to prefer non-blank `MongoPathResolution#getType()` over the EDM type when converting filter values [78](https://github.com/starnowski/jamolingo/issues/78)
+*   Enhanced `com.github.starnowski.jamolingo.core.operators.url.UrlParser` to optionally include root entity key predicate `$match` stages (and `KEY_PREDICATE` custom enrichers) when `UrlParserContext#isIncludeKeyPredicates()` is `true`, while preserving MongoDB's `$search`-first rule [78](https://github.com/starnowski/jamolingo/issues/78)
+
 ## [0.11.1] - 2026-12-18
 
 ### Added

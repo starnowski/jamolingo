@@ -756,4 +756,180 @@ class UrlParserTest extends AbstractSpecification {
         emptyListCountResult.getFacetOperatorResults().get(UrlResult.FACET_COUNT_KEY).collect { it.getOperatorType() } == [OlingoOperatorType.COUNT]
         emptyListCountResult.getFacetOperatorResults().get(UrlResult.FACET_LIST_KEY).isEmpty()
     }
+
+    // -------------------------------------------------------------------------
+    // Key predicate integration (opt-in)
+    // -------------------------------------------------------------------------
+
+    def "should ignore key predicates by default for backward compatibility and include them when enabled"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_key_predicates.xml")
+        def mapping = new ODataMongoMappingFactory().build(edm.getSchema("MyService"))
+        def productMapping = mapping.getEntities().get("Product")
+        productMapping.getProperties().get("id").withMongoName("_id").withType("objectId")
+        def facade = DefaultEdmMongoContextFacade.builder()
+                .withEntityPropertiesMongoPathContext(new EntityPropertiesMongoPathContextBuilder().build(productMapping))
+                .build()
+        def oidHex = "507f1f77bcf86cd799439011"
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("Products('${oidHex}')", "\$select=name,price", null, null)
+        def tested = new UrlParser()
+
+        when: "default context (includeKeyPredicates = false)"
+        def defaultResult = tested.parse(uriInfo, DefaultUrlParserContext.builder()
+                .withEdmMongoContextFacade(facade)
+                .build()).get(0)
+
+        and: "opt-in context (includeKeyPredicates = true)"
+        def enabledResults = tested.parse(uriInfo, DefaultUrlParserContext.builder()
+                .addMode(UrlParserMode.LIST, UrlParserMode.COUNT, UrlParserMode.LIST_COUNT)
+                .withEdmMongoContextFacade(facade)
+                .withIncludeKeyPredicates(true)
+                .build())
+
+        then: "default context keeps existing behavior (only \$project)"
+        defaultResult.getNestedOperatorResults().collect { it.getOperatorType() } == [OlingoOperatorType.SELECT]
+        defaultResult.getStageObjects().size() == 1
+        ((Document) defaultResult.getStageObjects().get(0)).containsKey('$project')
+
+        and: "enabled context prepends key predicate \$match across LIST, COUNT, and LIST_COUNT"
+        def listResult = enabledResults.get(0)
+        listResult.getNestedOperatorResults().collect { it.getOperatorType() } == [
+                OlingoOperatorType.KEY_PREDICATE,
+                OlingoOperatorType.SELECT
+        ]
+        listResult.getStageObjects().size() == 2
+        listResult.getStageObjects().get(0) == new Document('$match', new Document("_id", new org.bson.types.ObjectId(oidHex)))
+        listResult.getUsedMongoDocumentProperties().contains("_id")
+
+        def countResult = enabledResults.get(1)
+        countResult.getNestedOperatorResults().collect { it.getOperatorType() } == [
+                OlingoOperatorType.KEY_PREDICATE,
+                OlingoOperatorType.COUNT
+        ]
+        countResult.getStageObjects().get(0) == new Document('$match', new Document("_id", new org.bson.types.ObjectId(oidHex)))
+
+        def listCountResult = enabledResults.get(2)
+        listCountResult.getStageObjects().get(0) == new Document('$match', new Document("_id", new org.bson.types.ObjectId(oidHex)))
+        ((Document) listCountResult.getStageObjects().get(1)).containsKey('$facet')
+    }
+
+    def "should include composite key predicate before \$expand when includeKeyPredicates is enabled"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_key_predicates.xml")
+        def mapping = new ODataMongoMappingFactory().build(edm.getSchema("MyService"))
+        def orderItemMapping = mapping.getEntities().get("OrderItem")
+        orderItemMapping.getProperties().get("OrderId").withMongoPath("_id.orderId")
+        orderItemMapping.getProperties().get("Line").withMongoPath("_id.line")
+        def facade = DefaultEdmMongoContextFacade.builder()
+                .withEntityPropertiesMongoPathContext(new EntityPropertiesMongoPathContextBuilder().build(orderItemMapping))
+                .build()
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("OrderItems(OrderId=101,Line=2)", "\$expand=Product", null, null)
+        def tested = new UrlParser()
+
+        when:
+        def result = tested.parse(uriInfo, DefaultUrlParserContext.builder()
+                .withEdmMongoContextFacade(facade)
+                .withIncludeKeyPredicates(true)
+                .build()).get(0)
+
+        then:
+        result.getNestedOperatorResults().collect { it.getOperatorType() } == [
+                OlingoOperatorType.KEY_PREDICATE,
+                OlingoOperatorType.EXPAND
+        ]
+        result.getStageObjects().get(0) == new Document('$match', new Document('$and', [
+                new Document("_id.orderId", 101),
+                new Document("_id.line", 2)
+        ]))
+        ((Document) result.getStageObjects().get(1)).containsKey('$lookup')
+    }
+
+    def "should preserve MongoDB \$search-first rule when includeKeyPredicates and \$search are both present"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_key_predicates.xml")
+        def oidHex = "507f1f77bcf86cd799439011"
+        def searchParser = new ODataSearchToMongoAtlasSearchParser(createSearchFactory())
+        def lookupSearchParser = new ODataSearchToMongoAtlasSearchLookupParser("Products", searchParser)
+        def searchOptions = DefaultODataSearchToMongoAtlasSearchOptions.builder().build()
+        def tested = new UrlParser()
+
+        UriInfo searchAndKeyUri = new Parser(edm, OData.newInstance())
+                .parseUri("Products('${oidHex}')", "\$search=widget&\$filter=price gt 10", null, null)
+        UriInfo applySearchAndKeyUri = new Parser(edm, OData.newInstance())
+                .parseUri("Products('${oidHex}')", "\$apply=compute(price mul 2 as doublePrice)&\$search=widget", null, null)
+
+        when: "primary searchParser without \$apply -> \$search runs at stage 0, key \$match runs right after"
+        def searchFirstResult = tested.parse(searchAndKeyUri, DefaultUrlParserContext.builder()
+                .withIncludeKeyPredicates(true)
+                .withSearchParser(searchParser)
+                .withSearchOptions(searchOptions)
+                .build()).get(0)
+
+        and: "\$apply + \$search with lookupSearchParser -> key \$match runs at stage 0, \$apply next, lookup search after"
+        def applyAndSearchResult = tested.parse(applySearchAndKeyUri, DefaultUrlParserContext.builder()
+                .withIncludeKeyPredicates(true)
+                .withSearchParser(searchParser)
+                .withLookupSearchParser(lookupSearchParser)
+                .withSearchOptions(searchOptions)
+                .build()).get(0)
+
+        then:
+        searchFirstResult.getNestedOperatorResults().collect { it.getOperatorType() } == [
+                OlingoOperatorType.SEARCH,
+                OlingoOperatorType.KEY_PREDICATE,
+                OlingoOperatorType.FILTER
+        ]
+        ((Document) searchFirstResult.getStageObjects().get(0)).containsKey('$search')
+        searchFirstResult.getStageObjects().get(1) == new Document('$match', new Document("id", oidHex))
+
+        applyAndSearchResult.getNestedOperatorResults().collect { it.getOperatorType() } == [
+                OlingoOperatorType.KEY_PREDICATE,
+                OlingoOperatorType.APPLY,
+                OlingoOperatorType.SEARCH
+        ]
+        applyAndSearchResult.getStageObjects().get(0) == new Document('$match', new Document("id", oidHex))
+    }
+
+    def "should execute BEFORE and AFTER custom enrichers for KEY_PREDICATE when includeKeyPredicates is enabled"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_key_predicates.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("Products('abc')", null, null, null)
+        def beforeStage = new Document('$match', new Document("tenantId", "t1"))
+        def afterStage = new Document('$addFields', new Document("fromKey", true))
+        def tested = new UrlParser()
+
+        when:
+        def result = tested.parse(uriInfo, DefaultUrlParserContext.builder()
+                .withIncludeKeyPredicates(true)
+                .addRootCustomAggregationPipelineEnricherBefore(
+                        OlingoOperatorType.KEY_PREDICATE,
+                        { uri, ctx ->
+                            com.github.starnowski.jamolingo.core.operators.DefaultCustomOperatorResult.builder()
+                                    .withStageObjects([beforeStage])
+                                    .build()
+                        })
+                .addRootCustomAggregationPipelineEnricherAfter(
+                        OlingoOperatorType.KEY_PREDICATE,
+                        { uri, ctx ->
+                            com.github.starnowski.jamolingo.core.operators.DefaultCustomOperatorResult.builder()
+                                    .withStageObjects([afterStage])
+                                    .build()
+                        })
+                .build()).get(0)
+
+        then:
+        result.getNestedOperatorResults().collect { it.getOperatorType() } == [
+                OlingoOperatorType.CUSTOM,
+                OlingoOperatorType.KEY_PREDICATE,
+                OlingoOperatorType.CUSTOM
+        ]
+        result.getStageObjects() == [
+                beforeStage,
+                new Document('$match', new Document("id", "abc")),
+                afterStage
+        ]
+    }
 }

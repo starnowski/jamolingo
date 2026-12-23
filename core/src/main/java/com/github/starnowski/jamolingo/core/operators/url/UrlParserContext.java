@@ -184,4 +184,15 @@ public interface UrlParserContext {
       getExpandCustomAggregationPipelineEnrichers() {
     return Collections.emptyMap();
   }
+
+  /**
+   * Returns whether entity key predicates from the root UriResourceEntitySet in UriInfo should be
+   * translated into a $match stage and included in the generated aggregation pipeline. Defaults to
+   * false for backward compatibility.
+   *
+   * @return true if key predicates should be translated into a $match stage, false otherwise
+   */
+  default boolean isIncludeKeyPredicates() {
+    return false;
+  }
 }

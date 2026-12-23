@@ -44,6 +44,7 @@ class DefaultUrlParserContextTest extends Specification {
         context.getGlobalCustomAggregationPipelineEnrichers().isEmpty()
         context.getRootCustomAggregationPipelineEnrichers().isEmpty()
         context.getExpandCustomAggregationPipelineEnrichers().isEmpty()
+        !context.isIncludeKeyPredicates()
     }
 
     def "should preserve mode order, support copy builder, enforce immutability, and verify equals, hashCode, and toString"() {
@@ -328,5 +329,29 @@ class DefaultUrlParserContextTest extends Specification {
         DefaultUrlParserContext.builder().withExpandCustomAggregationPipelineEnrichers([(null): CustomAggregationPipelineEnrichers.EMPTY])
         then:
         thrown(IllegalArgumentException)
+    }
+
+    def "should support includeKeyPredicates flag in builder, copy builder, equals, hashCode, and toString"() {
+        when:
+        def enabled = DefaultUrlParserContext.builder()
+                .withIncludeKeyPredicates(true)
+                .build()
+        def copied = DefaultUrlParserContext.builder()
+                .withDefaultUrlParserContext(enabled)
+                .build()
+        def disabled = DefaultUrlParserContext.builder()
+                .withDefaultUrlParserContext(enabled)
+                .withIncludeKeyPredicates(false)
+                .build()
+
+        then:
+        enabled.isIncludeKeyPredicates()
+        copied.isIncludeKeyPredicates()
+        !disabled.isIncludeKeyPredicates()
+        enabled == copied
+        enabled.hashCode() == copied.hashCode()
+        enabled != disabled
+        enabled.toString().contains("includeKeyPredicates=true")
+        disabled.toString().contains("includeKeyPredicates=false")
     }
 }
