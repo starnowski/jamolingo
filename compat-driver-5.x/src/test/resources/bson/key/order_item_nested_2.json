@@ -1,0 +1,1 @@
+{ "_id": { "orderId": 101, "line": 2 }, "productId": { "$oid": "507f1f77bcf86cd799439012" }, "quantity": 5 }

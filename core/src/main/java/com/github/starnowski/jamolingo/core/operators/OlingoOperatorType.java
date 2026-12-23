@@ -34,5 +34,7 @@ public enum OlingoOperatorType {
    */
   URL_LIST_COUNT,
   /** Represents aggregation stages added by a custom aggregation pipeline enricher. */
-  CUSTOM
+  CUSTOM,
+  /** Represents an OData entity key predicate $match operator result. */
+  KEY_PREDICATE
 }

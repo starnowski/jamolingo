@@ -1048,6 +1048,9 @@ public class MongoFilterVisitor implements ExpressionVisitor<Bson> {
       MongoPathResolution mongoPathResolution =
           edmPropertyMongoPathResolver.resolveMongoPathForEDMPath(
               context.resolveFullEdmPathForMember(member));
+      if (mongoPathResolution.getType() != null && !mongoPathResolution.getType().isBlank()) {
+        result.append(ODATA_MEMBER_TYPE_PROPERTY, mongoPathResolution.getType());
+      }
       result.append(ODATA_MEMBER_MONGO_FIELD_FULL_PATH, mongoPathResolution.getMongoPath());
       if (member.getResourcePath().getUriResourceParts().get(0)
           instanceof UriResourceLambdaVariable) {

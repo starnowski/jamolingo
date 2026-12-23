@@ -38,7 +38,7 @@ public class DefaultEntityPropertiesMongoPathContext implements EntityProperties
     }
     MongoPathEntry entry = this.edmToMongoPath.get(edmPath);
     if (entry == null) {
-      String result = null;
+      ResolvedMongoPath result = null;
       try {
         result =
             tryToResolveCircularReferencesMongoPath(
@@ -66,22 +66,22 @@ public class DefaultEntityPropertiesMongoPathContext implements EntityProperties
         throw new EntityPropertiesMongoPathContext.InvalidEDMPathException(
             "No '%s' EDM path found".formatted(edmPath));
       }
-      return new DefaultMongoPathResolution(result);
+      return new DefaultMongoPathResolution(result.mongoPath, result.type);
     } else {
       String mongoPath = entry.getMongoPath();
       if (edmPathContextSearch.getMongoPathMaxDepth() == null) {
-        return new DefaultMongoPathResolution(mongoPath);
+        return new DefaultMongoPathResolution(mongoPath, entry.getType());
       } else if (mongoPath.split("\\.").length > edmPathContextSearch.getMongoPathMaxDepth()) {
         throw new EntityPropertiesMongoPathContext.MongoPathMaxDepthException(
             MONGO_PATH_MAX_DEPTH_EXCEPTION_MESSAGE_PATTERN.formatted(
                 mongoPath, edmPath, edmPathContextSearch.getMongoPathMaxDepth()));
       } else {
-        return new DefaultMongoPathResolution(mongoPath);
+        return new DefaultMongoPathResolution(mongoPath, entry.getType());
       }
     }
   }
 
-  private String tryToResolveCircularReferencesMongoPath(
+  private ResolvedMongoPath tryToResolveCircularReferencesMongoPath(
       String edmPath, EdmPathSearchState edmPathSearchState)
       throws InternalMongoPathMaxDepthException,
           InternalMaxCircularLimitPerEdmPathException,
@@ -127,7 +127,7 @@ public class DefaultEntityPropertiesMongoPathContext implements EntityProperties
                 + "."
                 + remainingEdmPath.replace(ODATA_PATH_SEPARATOR_CHARACTER, ".");
         edmPathSearchState.validateCurrentWithAppliedPath(resolvedMongoPath);
-        return resolvedMongoPath;
+        return new ResolvedMongoPath(resolvedMongoPath, null);
       }
       return null;
     }
@@ -149,9 +149,9 @@ public class DefaultEntityPropertiesMongoPathContext implements EntityProperties
       MongoPathEntry lastElement = this.edmToMongoPath.get(tmpEDMPath);
       resultBuilder.append(
           lastElement.getMongoPath().substring(circumferentialType.getMongoPath().length()));
-      return resultBuilder.toString();
+      return new ResolvedMongoPath(resultBuilder.toString(), lastElement.getType());
     } else {
-      String childMongoPath =
+      ResolvedMongoPath childResolution =
           tryToResolveCircularReferencesMongoPath(
               tmpEDMPath,
               EdmPathSearchState.builder(edmPathSearchState.edmPathContextSearch)
@@ -161,11 +161,12 @@ public class DefaultEntityPropertiesMongoPathContext implements EntityProperties
                       edmPathSearchState.edmPathCircularReferenceCount)
                   .increaseEdmPathCircularReferenceCountForEdmPath(baseEDMProperty.getEdmPath())
                   .build());
-      if (childMongoPath == null) {
+      if (childResolution == null) {
         return null;
       }
-      childMongoPath = childMongoPath.substring(circumferentialType.getMongoPath().length());
-      return baseMongoPath + childMongoPath;
+      String childMongoPath =
+          childResolution.mongoPath.substring(circumferentialType.getMongoPath().length());
+      return new ResolvedMongoPath(baseMongoPath + childMongoPath, childResolution.type);
     }
   }
 
@@ -194,12 +195,28 @@ public class DefaultEntityPropertiesMongoPathContext implements EntityProperties
 
   private final Map<String, MongoPathEntry> edmToMongoPath;
 
+  private static final class ResolvedMongoPath {
+    private final String mongoPath;
+    private final String type;
+
+    private ResolvedMongoPath(String mongoPath, String type) {
+      this.mongoPath = mongoPath;
+      this.type = type;
+    }
+  }
+
   private static class DefaultMongoPathResolution implements MongoPathResolution {
 
     private final String mongoPath;
+    private final String type;
 
     private DefaultMongoPathResolution(String mongoPath) {
+      this(mongoPath, null);
+    }
+
+    private DefaultMongoPathResolution(String mongoPath, String type) {
       this.mongoPath = mongoPath;
+      this.type = type;
     }
 
     @Override
@@ -208,8 +225,20 @@ public class DefaultEntityPropertiesMongoPathContext implements EntityProperties
     }
 
     @Override
+    public String getType() {
+      return type;
+    }
+
+    @Override
     public String toString() {
-      return "DefaultMongoPathResolution{" + "mongoPath='" + mongoPath + '\'' + '}';
+      return "DefaultMongoPathResolution{"
+          + "mongoPath='"
+          + mongoPath
+          + '\''
+          + ", type='"
+          + type
+          + '\''
+          + '}';
     }
 
     @Override
@@ -217,12 +246,12 @@ public class DefaultEntityPropertiesMongoPathContext implements EntityProperties
       if (this == o) return true;
       if (o == null || getClass() != o.getClass()) return false;
       DefaultMongoPathResolution that = (DefaultMongoPathResolution) o;
-      return Objects.equals(mongoPath, that.mongoPath);
+      return Objects.equals(mongoPath, that.mongoPath) && Objects.equals(type, that.type);
     }
 
     @Override
     public int hashCode() {
-      return Objects.hash(mongoPath);
+      return Objects.hash(mongoPath, type);
     }
   }
 
