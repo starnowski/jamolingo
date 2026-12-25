@@ -29,6 +29,7 @@ import com.github.starnowski.jamolingo.core.operators.skip.OdataSkipToMongoSkipP
 import com.github.starnowski.jamolingo.core.operators.skip.SkipOperatorResult;
 import com.github.starnowski.jamolingo.core.operators.top.OdataTopToMongoLimitParser;
 import com.github.starnowski.jamolingo.core.operators.top.TopOperatorResult;
+import com.github.starnowski.jamolingo.core.operators.url.UrlParserMode;
 import java.util.*;
 import org.apache.olingo.commons.api.edm.EdmEntityType;
 import org.apache.olingo.commons.api.edm.EdmNavigationProperty;
@@ -159,6 +160,33 @@ public class ODataExpandToMongoAggregationPipelineParser {
    */
   public ExpandOperatorResult parse(
       UriInfo uriInfo, ExpandOption expandOption, ExpandParserContext expandParserContext)
+      throws ExpressionVisitException, ODataApplicationException {
+    return parse(uriInfo, expandOption, expandParserContext, (UrlParserMode) null);
+  }
+
+  /**
+   * Parses the given OData expand option into an expansion operator result using the provided URI
+   * info, context, and optional active {@link UrlParserMode} propagated to custom aggregation
+   * pipeline enrichers.
+   *
+   * @param uriInfo the parsed OData URI information passed to custom enrichers (may be null)
+   * @param expandOption the expand option to parse
+   * @param expandParserContext the expand parser context
+   * @param urlParserMode the active URL parser mode when invoked from UrlParser (may be null)
+   * @return the expansion operator result containing generated stages and nested operator results
+   * @throws ExpressionVisitException if an error occurs during expression visiting
+   * @throws ODataApplicationException if an error occurs during parsing
+   * @throws CannotHandleExpandWithApplyByGraphLookupException if an expand item contains an inner
+   *     $apply option and is configured to be handled by the $graphLookup stage
+   * @throws CannotHandleExpandWithCustomEnrichersByGraphLookupException if expand-applicable custom
+   *     aggregation pipeline enrichers are configured and an expand item is handled by the
+   *     $graphLookup stage
+   */
+  public ExpandOperatorResult parse(
+      UriInfo uriInfo,
+      ExpandOption expandOption,
+      ExpandParserContext expandParserContext,
+      UrlParserMode urlParserMode)
       throws ExpressionVisitException, ODataApplicationException {
     List<Bson> stageObjects = new ArrayList<>();
     Map<String, ExpandElement> expandElements = new HashMap<>();
