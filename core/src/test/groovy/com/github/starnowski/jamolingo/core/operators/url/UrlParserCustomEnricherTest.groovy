@@ -2,9 +2,13 @@ package com.github.starnowski.jamolingo.core.operators.url
 
 import com.github.starnowski.jamolingo.common.beans.KeyValue
 import com.github.starnowski.jamolingo.core.AbstractSpecification
+import com.github.starnowski.jamolingo.core.api.EdmMongoContextFacade
+import com.github.starnowski.jamolingo.core.context.DefaultEdmMongoContextFacade
 import com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineEnricher
+import com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineEnricherContext
 import com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineEnricherPosition
 import com.github.starnowski.jamolingo.core.operators.DefaultCustomOperatorResult
+import com.github.starnowski.jamolingo.core.operators.OlingoOperatorResult
 import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType
 import com.github.starnowski.jamolingo.core.operators.UsedNavigationProperty
 import com.github.starnowski.jamolingo.core.operators.expand.CannotHandleExpandWithCustomEnrichersByGraphLookupException
@@ -657,5 +661,592 @@ class UrlParserCustomEnricherTest extends AbstractSpecification {
                 "only global root-only operator enrichers configured",
                 "useLookupForLevelGreaterThanOne=true with global enricher"
         ]
+    }
+
+    def "should populate enriched context snapshots across all 13 operator hooks in LIST, COUNT, and LIST_COUNT modes"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_tree.xml")
+        String query = "\$apply=filter(index gt 0)" +
+                "&\$search=hello" +
+                "&\$filter=categoryId eq 1" +
+                "&\$count=true" +
+                "&\$orderby=index desc" +
+                "&\$skip=2" +
+                "&\$top=5" +
+                "&\$expand=category" +
+                "&\$select=_id,index"
+        UriInfo uriInfo = new Parser(edm, OData.newInstance()).parseUri("treeType1s(42)", query, null, null)
+        EdmMongoContextFacade rootFacade = DefaultEdmMongoContextFacade.builder().build()
+
+        Map<UrlParserMode, List<Map>> capturedByMode = [
+                (UrlParserMode.LIST)      : [],
+                (UrlParserMode.COUNT)     : [],
+                (UrlParserMode.LIST_COUNT): []
+        ]
+
+        def builder = DefaultUrlParserContext.builder()
+                .addMode(UrlParserMode.LIST, UrlParserMode.COUNT, UrlParserMode.LIST_COUNT)
+                .withIncludeKeyPredicates(true)
+                .withEdmMongoContextFacade(rootFacade)
+                .withSearchParser(createPrimarySearchParser())
+                .withLookupSearchParser(createLookupSearchParser())
+
+        def allOps = [
+                OlingoOperatorType.KEY_PREDICATE,
+                OlingoOperatorType.APPLY,
+                OlingoOperatorType.SEARCH,
+                OlingoOperatorType.FILTER,
+                OlingoOperatorType.COUNT,
+                OlingoOperatorType.ORDERBY,
+                OlingoOperatorType.SKIP,
+                OlingoOperatorType.TOP,
+                OlingoOperatorType.EXPAND,
+                OlingoOperatorType.SELECT,
+                OlingoOperatorType.URL_LIST,
+                OlingoOperatorType.URL_COUNT,
+                OlingoOperatorType.URL_LIST_COUNT
+        ]
+        allOps.each { op ->
+            [CustomAggregationPipelineEnricherPosition.BEFORE, CustomAggregationPipelineEnricherPosition.AFTER].each { pos ->
+                builder.addRootCustomAggregationPipelineEnricher(op, pos) { uri, ctx ->
+                    UrlParserMode mode = ctx.getUrlParserMode().orElse(null)
+                    capturedByMode[mode] << [
+                            op       : ctx.getOperatorType(),
+                            pos      : ctx.getPosition(),
+                            mode     : mode,
+                            facade   : ctx.getEdmMongoContextFacade().orElse(null),
+                            stages   : ctx.getCurrentStages(),
+                            preceding: ctx.getPrecedingOperatorResults(),
+                            current  : ctx.getCurrentOperatorResult()
+                    ]
+                    return null
+                }
+            }
+        }
+
+        def tested = new UrlParser()
+
+        when:
+        tested.parse(uriInfo, builder.build())
+
+        then:
+        // All invocations received the active mode and exact root facade
+        capturedByMode[UrlParserMode.LIST].every { it.mode == UrlParserMode.LIST && it.facade.is(rootFacade) }
+        capturedByMode[UrlParserMode.COUNT].every { it.mode == UrlParserMode.COUNT && it.facade.is(rootFacade) }
+        capturedByMode[UrlParserMode.LIST_COUNT].every { it.mode == UrlParserMode.LIST_COUNT && it.facade.is(rootFacade) }
+
+        // BEFORE hooks always have empty currentOperatorResult; AFTER hooks receive target operator result
+        [UrlParserMode.LIST, UrlParserMode.COUNT, UrlParserMode.LIST_COUNT].each { mode ->
+            capturedByMode[mode].each { entry ->
+                if (entry.pos == CustomAggregationPipelineEnricherPosition.BEFORE) {
+                    assert entry.current.isEmpty()
+                } else {
+                    assert entry.current.isPresent()
+                    assert entry.current.get().getOperatorType() == entry.op
+                }
+            }
+        }
+
+        // Verify expected hook order in LIST mode (BEFORE URL_LIST runs first)
+        capturedByMode[UrlParserMode.LIST].collect { "${it.pos}_${it.op}" } == [
+                "BEFORE_URL_LIST",
+                "BEFORE_KEY_PREDICATE", "AFTER_KEY_PREDICATE",
+                "BEFORE_APPLY", "AFTER_APPLY",
+                "BEFORE_SEARCH", "AFTER_SEARCH",
+                "BEFORE_FILTER", "AFTER_FILTER",
+                "BEFORE_ORDERBY", "AFTER_ORDERBY",
+                "BEFORE_SKIP", "AFTER_SKIP",
+                "BEFORE_TOP", "AFTER_TOP",
+                "BEFORE_EXPAND", "AFTER_EXPAND",
+                "BEFORE_SELECT", "AFTER_SELECT",
+                "AFTER_URL_LIST"
+        ]
+
+        // Verify LIST_COUNT $facet branch isolation:
+        // BEFORE_ORDERBY inside $facet.list sees pre-facet stages (KEY_PREDICATE, APPLY, SEARCH, FILTER) and NOT $count
+        def listCountBeforeOrderBy = capturedByMode[UrlParserMode.LIST_COUNT].find {
+            it.op == OlingoOperatorType.ORDERBY && it.pos == CustomAggregationPipelineEnricherPosition.BEFORE
+        }
+        listCountBeforeOrderBy.preceding.collect { it.getOperatorType() } == [
+                OlingoOperatorType.KEY_PREDICATE,
+                OlingoOperatorType.APPLY,
+                OlingoOperatorType.SEARCH,
+                OlingoOperatorType.FILTER
+        ]
+        !listCountBeforeOrderBy.stages.any { ((Document) it).containsKey('$count') }
+
+        // AFTER_URL_LIST_COUNT sees pre-facet stages + $facet stage and assembled UrlResult as currentOperatorResult
+        def afterListCount = capturedByMode[UrlParserMode.LIST_COUNT].find {
+            it.op == OlingoOperatorType.URL_LIST_COUNT && it.pos == CustomAggregationPipelineEnricherPosition.AFTER
+        }
+        ((Document) afterListCount.stages.last()).containsKey('$facet')
+        afterListCount.current.get().getOperatorType() == OlingoOperatorType.URL_LIST_COUNT
+        afterListCount.current.get().getFacetOperatorResults().keySet() == [UrlResult.FACET_COUNT_KEY, UrlResult.FACET_LIST_KEY] as Set
+    }
+
+    def "should enforce immutability of context snapshots and isolate earlier snapshots from later enrichers"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_tree.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance()).parseUri("treeType1s", "\$filter=index gt 1", null, null)
+
+        List<CustomAggregationPipelineEnricherContext> capturedContexts = []
+        def context = DefaultUrlParserContext.builder()
+                .addMode(UrlParserMode.LIST)
+                .addRootCustomAggregationPipelineEnricherBefore(OlingoOperatorType.FILTER) { uri, ctx ->
+                    capturedContexts << ctx
+                    return DefaultCustomOperatorResult.builder().withStageObjects([markerStage("before_1")]).build()
+                }
+                .addRootCustomAggregationPipelineEnricherAfter(OlingoOperatorType.FILTER) { uri, ctx ->
+                    capturedContexts << ctx
+                    return DefaultCustomOperatorResult.builder().withStageObjects([markerStage("after_1")]).build()
+                }
+                .build()
+        def tested = new UrlParser()
+
+        when:
+        tested.parse(uriInfo, context)
+
+        then:
+        capturedContexts.size() == 2
+        // Earlier captured snapshot was not mutated by later stages
+        capturedContexts[0].getCurrentStages().isEmpty()
+        capturedContexts[0].getPrecedingOperatorResults().isEmpty()
+        capturedContexts[1].getCurrentStages().size() == 2
+        capturedContexts[1].getPrecedingOperatorResults().size() == 2
+
+        when:
+        capturedContexts[1].getCurrentStages().add(markerStage("illegal"))
+        then:
+        thrown(UnsupportedOperationException)
+
+        when:
+        capturedContexts[1].getPrecedingOperatorResults().clear()
+        then:
+        thrown(UnsupportedOperationException)
+    }
+
+    def "should propagate added, replaced, and removed stages across chained enrichers on the same operator and position"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_tree.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("treeType1s", "\$filter=index gt 1&\$orderby=index desc", null, null)
+
+        def beforeSeenBySecond = []
+        def afterOrderBySeenBySecond = null
+        def afterFilterSeenBySecond = null
+
+        def context = DefaultUrlParserContext.builder()
+                .addMode(UrlParserMode.LIST)
+                // Chained BEFORE FILTER: #1 adds stage, #2 sees #1's stage
+                .addRootCustomAggregationPipelineEnricherBefore(OlingoOperatorType.FILTER, stageEnricher("b1"))
+                .addRootCustomAggregationPipelineEnricherBefore(OlingoOperatorType.FILTER) { uri, ctx ->
+                    beforeSeenBySecond = ctx.getCurrentStages()
+                    return DefaultCustomOperatorResult.builder().withStageObjects([markerStage("b2")]).build()
+                }
+                // Chained AFTER FILTER: #1 removes FILTER via empty replacement, #2 sees empty currentOperatorResult
+                .addRootCustomAggregationPipelineEnricherAfter(OlingoOperatorType.FILTER) { uri, ctx ->
+                    return DefaultCustomOperatorResult.builder()
+                            .withStageObjects([])
+                            .withReplaceTargetOperatorResult(true)
+                            .build()
+                }
+                .addRootCustomAggregationPipelineEnricherAfter(OlingoOperatorType.FILTER) { uri, ctx ->
+                    afterFilterSeenBySecond = [stages: ctx.getCurrentStages(), current: ctx.getCurrentOperatorResult()]
+                    return null
+                }
+                // Chained AFTER ORDERBY: #1 replaces ORDERBY, #2 sees #1's replacement and amends it again
+                .addRootCustomAggregationPipelineEnricherAfter(OlingoOperatorType.ORDERBY) { uri, ctx ->
+                    Document originalSort = ((Document) ctx.getCurrentOperatorResult().get().getStageObjects()[0]).get('$sort', Document)
+                    Document step1Sort = new Document(originalSort).append("categoryId", 1)
+                    return DefaultCustomOperatorResult.builder()
+                            .withOperatorType(ctx.getOperatorType())
+                            .withStageObjects([new Document('$sort', step1Sort)])
+                            .withUsedMongoDocumentProperties(["index", "categoryId"])
+                            .withReplaceTargetOperatorResult(true)
+                            .build()
+                }
+                .addRootCustomAggregationPipelineEnricherAfter(OlingoOperatorType.ORDERBY) { uri, ctx ->
+                    afterOrderBySeenBySecond = [stages: ctx.getCurrentStages(), current: ctx.getCurrentOperatorResult()]
+                    Document step1Sort = ((Document) ctx.getCurrentOperatorResult().get().getStageObjects()[0]).get('$sort', Document)
+                    Document step2Sort = new Document(step1Sort).append("_id", 1)
+                    return DefaultCustomOperatorResult.builder()
+                            .withOperatorType(ctx.getOperatorType())
+                            .withStageObjects([new Document('$sort', step2Sort)])
+                            .withUsedMongoDocumentProperties(["index", "categoryId", "_id"])
+                            .withReplaceTargetOperatorResult(true)
+                            .build()
+                }
+                .build()
+        def tested = new UrlParser()
+
+        when:
+        def result = tested.parse(uriInfo, context).get(0)
+
+        then:
+        // Chained BEFORE FILTER #2 saw b1
+        beforeSeenBySecond == [markerStage("b1")]
+
+        // Chained AFTER FILTER #2 saw FILTER removed
+        afterFilterSeenBySecond.current.isEmpty()
+        afterFilterSeenBySecond.stages == [markerStage("b1"), markerStage("b2")]
+
+        // Chained AFTER ORDERBY #2 saw step1 replacement in currentOperatorResult and currentStages
+        afterOrderBySeenBySecond.current.isPresent()
+        afterOrderBySeenBySecond.current.get().getStageObjects() == [new Document('$sort', new Document("index", -1).append("categoryId", 1))]
+        afterOrderBySeenBySecond.stages.last() == new Document('$sort', new Document("index", -1).append("categoryId", 1))
+
+        // Final pipeline has b1, b2, and single doubly-amended $sort (FILTER was removed, no duplicate $sort)
+        result.getStageObjects() == [
+                markerStage("b1"),
+                markerStage("b2"),
+                new Document('$sort', new Document("index", -1).append("categoryId", 1).append("_id", 1))
+        ]
+        result.getNestedOperatorResults().collect { it.getOperatorType() } == [
+                OlingoOperatorType.CUSTOM,
+                OlingoOperatorType.CUSTOM,
+                OlingoOperatorType.ORDERBY
+        ]
+        result.getUsedMongoDocumentProperties() == ["index", "categoryId", "_id"]
+    }
+
+    def "should support ORDERBY tie-breaker amendment and absent-ORDERBY default sort in LIST and LIST_COUNT modes"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_tree.xml")
+        CustomAggregationPipelineEnricher tieBreakerEnricher = { UriInfo uri, CustomAggregationPipelineEnricherContext ctx ->
+            if (ctx.getCurrentOperatorResult().isPresent()) {
+                OlingoOperatorResult current = ctx.getCurrentOperatorResult().get()
+                Document sortStage = (Document) current.getStageObjects()[0]
+                Document sortSpec = new Document(sortStage.get('$sort', Document))
+                if (!sortSpec.containsKey("_id")) {
+                    sortSpec.append("_id", 1)
+                }
+                List<String> usedProps = new ArrayList<>(current.getUsedMongoDocumentProperties())
+                if (!usedProps.contains("_id")) {
+                    usedProps.add("_id")
+                }
+                return DefaultCustomOperatorResult.builder()
+                        .withOperatorType(ctx.getOperatorType())
+                        .withStageObjects([new Document('$sort', sortSpec)])
+                        .withUsedMongoDocumentProperties(usedProps)
+                        .withReplaceTargetOperatorResult(true)
+                        .build()
+            }
+            return DefaultCustomOperatorResult.builder()
+                    .withOperatorType(ctx.getOperatorType())
+                    .withStageObjects([new Document('$sort', new Document("_id", 1))])
+                    .withUsedMongoDocumentProperties(["_id"])
+                    .withReplaceTargetOperatorResult(true)
+                    .build()
+        }
+
+        def context = DefaultUrlParserContext.builder()
+                .addMode(UrlParserMode.LIST, UrlParserMode.LIST_COUNT)
+                .addRootCustomAggregationPipelineEnricherAfter(OlingoOperatorType.ORDERBY, tieBreakerEnricher)
+                .build()
+        def tested = new UrlParser()
+
+        UriInfo withOrderByUri = new Parser(edm, OData.newInstance())
+                .parseUri("treeType1s", "\$filter=categoryId eq 1&\$orderby=index desc&\$skip=10&\$top=10&\$count=true", null, null)
+        UriInfo withoutOrderByUri = new Parser(edm, OData.newInstance())
+                .parseUri("treeType1s", "\$filter=categoryId eq 1&\$skip=10&\$top=10&\$count=true", null, null)
+
+        when:
+        def withOrderByResults = tested.parse(withOrderByUri, context)
+        def withoutOrderByResults = tested.parse(withoutOrderByUri, context)
+
+        then:
+        // 1a. With $orderby in LIST mode: single merged $sort { index: -1, _id: 1 }
+        def listWithOrderBy = withOrderByResults[0]
+        listWithOrderBy.getStageObjects().size() == 4
+        listWithOrderBy.getStageObjects()[1] == new Document('$sort', new Document("index", -1).append("_id", 1))
+        listWithOrderBy.getNestedOperatorResults().collect { it.getOperatorType() } == [
+                OlingoOperatorType.FILTER,
+                OlingoOperatorType.ORDERBY,
+                OlingoOperatorType.SKIP,
+                OlingoOperatorType.TOP
+        ]
+        listWithOrderBy.getUsedMongoDocumentProperties() == ["categoryId", "index", "_id"]
+
+        // 1b. With $orderby in LIST_COUNT mode: $facet.list has single merged $sort, $facet.count is untouched
+        def listCountWithOrderBy = withOrderByResults[1]
+        def facetDocWithOrderBy = ((Document) listCountWithOrderBy.getStageObjects()[1]).get('$facet', Document)
+        facetDocWithOrderBy.getList(UrlResult.FACET_COUNT_KEY, Bson) == [new Document('$count', "count")]
+        def facetListWithOrderBy = facetDocWithOrderBy.getList(UrlResult.FACET_LIST_KEY, Bson)
+        facetListWithOrderBy.size() == 3
+        facetListWithOrderBy[0] == new Document('$sort', new Document("index", -1).append("_id", 1))
+        listCountWithOrderBy.getFacetOperatorResults().get(UrlResult.FACET_LIST_KEY).collect { it.getOperatorType() } == [
+                OlingoOperatorType.ORDERBY,
+                OlingoOperatorType.SKIP,
+                OlingoOperatorType.TOP
+        ]
+        listCountWithOrderBy.getFacetOperatorResults().get(UrlResult.FACET_COUNT_KEY).collect { it.getOperatorType() } == [
+                OlingoOperatorType.COUNT
+        ]
+        listCountWithOrderBy.getUsedMongoDocumentProperties() == ["categoryId", "index", "_id"]
+
+        // 2a. Without $orderby in LIST mode: default $sort { _id: 1 } inserted at ORDERBY position
+        def listWithoutOrderBy = withoutOrderByResults[0]
+        listWithoutOrderBy.getStageObjects().size() == 4
+        listWithoutOrderBy.getStageObjects()[1] == new Document('$sort', new Document("_id", 1))
+        listWithoutOrderBy.getUsedMongoDocumentProperties() == ["categoryId", "_id"]
+
+        // 2b. Without $orderby in LIST_COUNT mode: $facet.list has default $sort { _id: 1 }, $facet.count untouched
+        def listCountWithoutOrderBy = withoutOrderByResults[1]
+        def facetDocWithoutOrderBy = ((Document) listCountWithoutOrderBy.getStageObjects()[1]).get('$facet', Document)
+        facetDocWithoutOrderBy.getList(UrlResult.FACET_COUNT_KEY, Bson) == [new Document('$count', "count")]
+        facetDocWithoutOrderBy.getList(UrlResult.FACET_LIST_KEY, Bson)[0] == new Document('$sort', new Document("_id", 1))
+        listCountWithoutOrderBy.getUsedMongoDocumentProperties() == ["categoryId", "_id"]
+    }
+
+    def "should handle replacement edge cases including BEFORE flag, absent operator insert chaining, and in-place replacement after appended enricher"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_tree.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance()).parseUri("treeType1s", "\$filter=index eq 1", null, null)
+
+        def context = DefaultUrlParserContext.builder()
+                .addMode(UrlParserMode.LIST)
+                // BEFORE with replaceTargetOperatorResult=true appends safely (no target exists yet)
+                .addRootCustomAggregationPipelineEnricherBefore(OlingoOperatorType.FILTER) { uri, ctx ->
+                    DefaultCustomOperatorResult.builder()
+                            .withStageObjects([markerStage("before_with_replace_flag")])
+                            .withReplaceTargetOperatorResult(true)
+                            .build()
+                }
+                // AFTER FILTER #1 appends (replace=false), #2 replaces FILTER in-place (leaving #1 after it)
+                .addRootCustomAggregationPipelineEnricherAfter(OlingoOperatorType.FILTER, stageEnricher("appended_after_filter"))
+                .addRootCustomAggregationPipelineEnricherAfter(OlingoOperatorType.FILTER) { uri, ctx ->
+                    assert ctx.getCurrentOperatorResult().get().getOperatorType() == OlingoOperatorType.FILTER
+                    return DefaultCustomOperatorResult.builder()
+                            .withOperatorType(OlingoOperatorType.FILTER)
+                            .withStageObjects([markerStage("replaced_filter")])
+                            .withUsedMongoDocumentProperties(["replacedField"])
+                            .withReplaceTargetOperatorResult(true)
+                            .build()
+                }
+                // Absent ORDERBY: #1 inserts via replace=true, #2 sees #1 as currentOperatorResult and replaces it
+                .addRootCustomAggregationPipelineEnricherAfter(OlingoOperatorType.ORDERBY) { uri, ctx ->
+                    assert ctx.getCurrentOperatorResult().isEmpty()
+                    return DefaultCustomOperatorResult.builder()
+                            .withOperatorType(OlingoOperatorType.ORDERBY)
+                            .withStageObjects([new Document('$sort', new Document("index", 1))])
+                            .withReplaceTargetOperatorResult(true)
+                            .build()
+                }
+                .addRootCustomAggregationPipelineEnricherAfter(OlingoOperatorType.ORDERBY) { uri, ctx ->
+                    assert ctx.getCurrentOperatorResult().isPresent()
+                    assert ctx.getCurrentOperatorResult().get().getStageObjects() == [new Document('$sort', new Document("index", 1))]
+                    return DefaultCustomOperatorResult.builder()
+                            .withOperatorType(OlingoOperatorType.ORDERBY)
+                            .withStageObjects([new Document('$sort', new Document("index", 1).append("_id", 1))])
+                            .withReplaceTargetOperatorResult(true)
+                            .build()
+                }
+                // Absent TOP with empty stages + replace=true -> no-op
+                .addRootCustomAggregationPipelineEnricherAfter(OlingoOperatorType.TOP) { uri, ctx ->
+                    DefaultCustomOperatorResult.builder()
+                            .withStageObjects([])
+                            .withReplaceTargetOperatorResult(true)
+                            .build()
+                }
+                .build()
+        def tested = new UrlParser()
+
+        when:
+        def result = tested.parse(uriInfo, context).get(0)
+
+        then:
+        result.getStageObjects() == [
+                markerStage("before_with_replace_flag"),
+                markerStage("replaced_filter"),
+                markerStage("appended_after_filter"),
+                new Document('$sort', new Document("index", 1).append("_id", 1))
+        ]
+        // Original FILTER's used property ("index") was replaced by "replacedField"
+        result.getUsedMongoDocumentProperties() == ["replacedField"]
+    }
+
+    def "should support mode-level AFTER replacement and chaining for URL_LIST, URL_COUNT, and URL_LIST_COUNT"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_tree.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance()).parseUri("treeType1s", "\$filter=index eq 1", null, null)
+
+        def context = DefaultUrlParserContext.builder()
+                .addMode(UrlParserMode.LIST, UrlParserMode.COUNT, UrlParserMode.LIST_COUNT)
+                .addRootCustomAggregationPipelineEnricherAfter(OlingoOperatorType.URL_LIST) { uri, ctx ->
+                    assert ctx.getCurrentOperatorResult().get().getOperatorType() == OlingoOperatorType.URL_LIST
+                    return DefaultCustomOperatorResult.builder()
+                            .withStageObjects([markerStage("replaced_list")])
+                            .withUsedMongoDocumentProperties(["customListProp"])
+                            .withReplaceTargetOperatorResult(true)
+                            .build()
+                }
+                .addRootCustomAggregationPipelineEnricherAfter(OlingoOperatorType.URL_LIST) { uri, ctx ->
+                    assert ctx.getCurrentStages() == [markerStage("replaced_list")]
+                    return DefaultCustomOperatorResult.builder()
+                            .withStageObjects([markerStage("post_replaced_list")])
+                            .withAddedMongoDocumentProperties(["extraProp"])
+                            .build()
+                }
+                .addRootCustomAggregationPipelineEnricherAfter(OlingoOperatorType.URL_COUNT) { uri, ctx ->
+                    assert ctx.getCurrentOperatorResult().get().getOperatorType() == OlingoOperatorType.URL_COUNT
+                    return DefaultCustomOperatorResult.builder()
+                            .withStageObjects([])
+                            .withReplaceTargetOperatorResult(true)
+                            .build()
+                }
+                .addRootCustomAggregationPipelineEnricherAfter(OlingoOperatorType.URL_LIST_COUNT) { uri, ctx ->
+                    OlingoOperatorResult current = ctx.getCurrentOperatorResult().get()
+                    assert current.getOperatorType() == OlingoOperatorType.URL_LIST_COUNT
+                    return DefaultCustomOperatorResult.builder()
+                            .withStageObjects([markerStage("replaced_list_count")])
+                            .withUsedMongoDocumentProperties(["facetOverrideProp"])
+                            .withNestedOperatorResults(current.getNestedOperatorResults())
+                            .withFacetOperatorResults(current.getFacetOperatorResults())
+                            .withDocumentShapeRedefined(true)
+                            .withReplaceTargetOperatorResult(true)
+                            .build()
+                }
+                .build()
+        def tested = new UrlParser()
+
+        when:
+        def results = tested.parse(uriInfo, context)
+
+        then:
+        // URL_LIST replaced then appended
+        results[0].getOperatorType() == OlingoOperatorType.URL_LIST
+        results[0].getMode() == UrlParserMode.LIST
+        results[0].getStageObjects() == [markerStage("replaced_list"), markerStage("post_replaced_list")]
+        results[0].getUsedMongoDocumentProperties() == ["customListProp"]
+        results[0].getAddedMongoDocumentProperties() == ["extraProp"]
+
+        // URL_COUNT replaced with empty stages
+        results[1].getOperatorType() == OlingoOperatorType.URL_COUNT
+        results[1].getMode() == UrlParserMode.COUNT
+        results[1].getStageObjects().isEmpty()
+        results[1].getNestedOperatorResults().isEmpty()
+
+        // URL_LIST_COUNT replaced while carrying over nested and facet results
+        results[2].getOperatorType() == OlingoOperatorType.URL_LIST_COUNT
+        results[2].getMode() == UrlParserMode.LIST_COUNT
+        results[2].getStageObjects() == [markerStage("replaced_list_count")]
+        results[2].getUsedMongoDocumentProperties() == ["facetOverrideProp"]
+        results[2].getFacetOperatorResults().containsKey(UrlResult.FACET_COUNT_KEY)
+        results[2].getFacetOperatorResults().containsKey(UrlResult.FACET_LIST_KEY)
+    }
+
+    def "should expose stage-0 \$search in getCurrentStages including deferred KEY_PREDICATE and switch \$search when BEFORE URL_LIST emits stages"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_tree.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("treeType1s(7)", "\$search=hello&\$filter=categoryId eq 1", null, null)
+
+        def beforeKeyPredicateStages = null
+        def beforeFilterStages = null
+
+        def primarySearchContext = DefaultUrlParserContext.builder()
+                .addMode(UrlParserMode.LIST)
+                .withIncludeKeyPredicates(true)
+                .withSearchParser(createPrimarySearchParser())
+                .addRootCustomAggregationPipelineEnricherBefore(OlingoOperatorType.KEY_PREDICATE) { uri, ctx ->
+                    beforeKeyPredicateStages = ctx.getCurrentStages()
+                    return null
+                }
+                .addRootCustomAggregationPipelineEnricherBefore(OlingoOperatorType.FILTER) { uri, ctx ->
+                    beforeFilterStages = ctx.getCurrentStages()
+                    return null
+                }
+                .build()
+
+        def beforeModeStageContext = DefaultUrlParserContext.builder()
+                .addMode(UrlParserMode.LIST)
+                .withIncludeKeyPredicates(true)
+                .withSearchParser(createPrimarySearchParser())
+                .withLookupSearchParser(createLookupSearchParser())
+                .addRootCustomAggregationPipelineEnricherBefore(OlingoOperatorType.URL_LIST, stageEnricher("leading_mode_stage"))
+                .build()
+
+        def tested = new UrlParser()
+
+        when:
+        def primaryResult = tested.parse(uriInfo, primarySearchContext).get(0)
+        def lookupResult = tested.parse(uriInfo, beforeModeStageContext).get(0)
+
+        then:
+        // Deferred KEY_PREDICATE and FILTER both see $search at stage 0
+        beforeKeyPredicateStages.size() == 1
+        ((Document) beforeKeyPredicateStages[0]).containsKey('$search')
+        beforeFilterStages.size() == 2
+        ((Document) beforeFilterStages[0]).containsKey('$search')
+        ((Document) beforeFilterStages[1]).containsKey('$match')
+        ((Document) primaryResult.getStageObjects()[0]).containsKey('$search')
+
+        // When BEFORE URL_LIST emits a stage, KEY_PREDICATE runs before $search and $search switches to lookupSearchParser
+        lookupResult.getStageObjects()[0] == markerStage("leading_mode_stage")
+        ((Document) lookupResult.getStageObjects()[1]).containsKey('$match')
+        ((Document) lookupResult.getStageObjects()[2]).containsKey('$lookup')
+    }
+
+    def "should isolate \$expand sub-pipeline stages and target EdmMongoContextFacade while propagating active UrlParserMode"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_tree.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("treeType1s", "\$filter=categoryId eq 1&\$expand=treeType2s(\$filter=index gt 0;\$orderby=index desc)", null, null)
+
+        EdmMongoContextFacade rootFacade = DefaultEdmMongoContextFacade.builder().build()
+        EdmMongoContextFacade treeType2Facade = DefaultEdmMongoContextFacade.builder().build()
+        def capturedExpandEvents = []
+
+        def expandContext = ODataExpandToMongoAggregationPipelineParser.DefaultExpandParserContext.builder()
+                .withEdmTypeMapping(["MyService.TreeType2": treeType2Facade])
+                .build()
+
+        def urlContext = DefaultUrlParserContext.builder()
+                .addMode(UrlParserMode.LIST, UrlParserMode.LIST_COUNT)
+                .withEdmMongoContextFacade(rootFacade)
+                .withExpandParserContext(expandContext)
+                .addRootCustomAggregationPipelineEnricherBefore(OlingoOperatorType.FILTER, stageEnricher("root_only_stage"))
+                .addExpandCustomAggregationPipelineEnricherAfter(OlingoOperatorType.ORDERBY) { uri, ctx ->
+                    capturedExpandEvents << [
+                            mode     : ctx.getUrlParserMode().orElse(null),
+                            facade   : ctx.getEdmMongoContextFacade().orElse(null),
+                            stages   : ctx.getCurrentStages(),
+                            preceding: ctx.getPrecedingOperatorResults(),
+                            current  : ctx.getCurrentOperatorResult()
+                    ]
+                    Document origSort = ((Document) ctx.getCurrentOperatorResult().get().getStageObjects()[0]).get('$sort', Document)
+                    return DefaultCustomOperatorResult.builder()
+                            .withOperatorType(ctx.getOperatorType())
+                            .withStageObjects([new Document('$sort', new Document(origSort).append("_id", 1))])
+                            .withReplaceTargetOperatorResult(true)
+                            .build()
+                }
+                .build()
+        def tested = new UrlParser()
+
+        when:
+        def results = tested.parse(uriInfo, urlContext)
+
+        then:
+        capturedExpandEvents.size() == 2
+        capturedExpandEvents.collect { it.mode } == [UrlParserMode.LIST, UrlParserMode.LIST_COUNT]
+        capturedExpandEvents.every { event ->
+            // Target facade is TreeType2's facade, NOT rootFacade
+            event.facade.is(treeType2Facade) && !event.facade.is(rootFacade) &&
+                    // Only sub-pipeline stages ($filter + $orderby), NO root_only_stage or root $filter
+                    event.stages.size() == 2 &&
+                    !event.stages.contains(markerStage("root_only_stage")) &&
+                    event.preceding.collect { it.getOperatorType() } == [OlingoOperatorType.FILTER, OlingoOperatorType.ORDERBY] &&
+                    event.current.isPresent() &&
+                    event.current.get().getOperatorType() == OlingoOperatorType.ORDERBY
+        }
+
+        // Verify amended $sort inside $lookup pipeline in both LIST and LIST_COUNT
+        def listLookup = ((Document) results[0].getStageObjects()[2]).get('$lookup', Document)
+        listLookup.getList("pipeline", Bson)[1] == new Document('$sort', new Document("index", -1).append("_id", 1))
+
+        def facetDoc = ((Document) results[1].getStageObjects()[2]).get('$facet', Document)
+        def facetLookup = ((Document) facetDoc.getList(UrlResult.FACET_LIST_KEY, Bson)[0]).get('$lookup', Document)
+        facetLookup.getList("pipeline", Bson)[1] == new Document('$sort', new Document("index", -1).append("_id", 1))
     }
 }

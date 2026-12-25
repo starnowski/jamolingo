@@ -8,6 +8,7 @@ import com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineE
 import com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineEnricherPosition;
 import com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineEnrichers;
 import com.github.starnowski.jamolingo.core.operators.DefaultCustomAggregationPipelineEnricherContext;
+import com.github.starnowski.jamolingo.core.operators.DefaultCustomOperatorResult;
 import com.github.starnowski.jamolingo.core.operators.NavigationPropertyExtractor;
 import com.github.starnowski.jamolingo.core.operators.OlingoOperatorResult;
 import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType;
@@ -29,6 +30,7 @@ import com.github.starnowski.jamolingo.core.operators.skip.OdataSkipToMongoSkipP
 import com.github.starnowski.jamolingo.core.operators.skip.SkipOperatorResult;
 import com.github.starnowski.jamolingo.core.operators.top.OdataTopToMongoLimitParser;
 import com.github.starnowski.jamolingo.core.operators.top.TopOperatorResult;
+import com.github.starnowski.jamolingo.core.operators.url.UrlParserMode;
 import java.util.*;
 import org.apache.olingo.commons.api.edm.EdmEntityType;
 import org.apache.olingo.commons.api.edm.EdmNavigationProperty;
@@ -49,11 +51,16 @@ import org.bson.conversions.Bson;
  * <p>This parser translates expansion requests into $lookup or $graphLookup stages depending on the
  * levels option. Custom aggregation pipeline enrichers registered on {@link ExpandParserContext}
  * (in the expand or global scope) execute within $lookup inner pipelines, with expand-scoped
- * enrichers taking priority over global enrichers per operator type and position. Because
- * $graphLookup stages do not have an inner document-level aggregation pipeline, configuring
- * expand-applicable custom enrichers when an expand item is handled by $graphLookup throws {@link
- * CannotHandleExpandWithCustomEnrichersByGraphLookupException}. Callers requiring enrichers on
- * multi-level expands should enable {@link
+ * enrichers taking priority over global enrichers per operator type and position. Each enricher
+ * receives an immutable {@link CustomAggregationPipelineEnricherContext} snapshot scoped to the
+ * current $lookup sub-pipeline (its accumulated stages and operator results, the target entity's
+ * {@link EdmMongoContextFacade}, the target operator result in AFTER hooks, and any propagated
+ * {@link UrlParserMode}), and AFTER enrichers can opt in via {@link
+ * OlingoOperatorResult#isReplaceTargetOperatorResult()} to replace or remove the target operator
+ * result in place. Because $graphLookup stages do not have an inner document-level aggregation
+ * pipeline, configuring expand-applicable custom enrichers when an expand item is handled by
+ * $graphLookup throws {@link CannotHandleExpandWithCustomEnrichersByGraphLookupException}. Callers
+ * requiring enrichers on multi-level expands should enable {@link
  * DefaultExpandParserContext.Builder#withUseLookupForLevelGreaterThanOne(boolean)}.
  */
 public class ODataExpandToMongoAggregationPipelineParser {
@@ -160,6 +167,33 @@ public class ODataExpandToMongoAggregationPipelineParser {
   public ExpandOperatorResult parse(
       UriInfo uriInfo, ExpandOption expandOption, ExpandParserContext expandParserContext)
       throws ExpressionVisitException, ODataApplicationException {
+    return parse(uriInfo, expandOption, expandParserContext, (UrlParserMode) null);
+  }
+
+  /**
+   * Parses the given OData expand option into an expansion operator result using the provided URI
+   * info, context, and optional active {@link UrlParserMode} propagated to custom aggregation
+   * pipeline enrichers.
+   *
+   * @param uriInfo the parsed OData URI information passed to custom enrichers (may be null)
+   * @param expandOption the expand option to parse
+   * @param expandParserContext the expand parser context
+   * @param urlParserMode the active URL parser mode when invoked from UrlParser (may be null)
+   * @return the expansion operator result containing generated stages and nested operator results
+   * @throws ExpressionVisitException if an error occurs during expression visiting
+   * @throws ODataApplicationException if an error occurs during parsing
+   * @throws CannotHandleExpandWithApplyByGraphLookupException if an expand item contains an inner
+   *     $apply option and is configured to be handled by the $graphLookup stage
+   * @throws CannotHandleExpandWithCustomEnrichersByGraphLookupException if expand-applicable custom
+   *     aggregation pipeline enrichers are configured and an expand item is handled by the
+   *     $graphLookup stage
+   */
+  public ExpandOperatorResult parse(
+      UriInfo uriInfo,
+      ExpandOption expandOption,
+      ExpandParserContext expandParserContext,
+      UrlParserMode urlParserMode)
+      throws ExpressionVisitException, ODataApplicationException {
     List<Bson> stageObjects = new ArrayList<>();
     Map<String, ExpandElement> expandElements = new HashMap<>();
     Set<UsedNavigationProperty> usedNavigationProperties = new LinkedHashSet<>();
@@ -167,7 +201,12 @@ public class ODataExpandToMongoAggregationPipelineParser {
     for (ExpandItem eOption : expandOption.getExpandItems()) {
       List<OlingoOperatorResult> itemResults =
           prepareOperatorResultsForExpandItem(
-              uriInfo, eOption, expandParserContext, expandElements, usedNavigationProperties);
+              uriInfo,
+              eOption,
+              expandParserContext,
+              urlParserMode,
+              expandElements,
+              usedNavigationProperties);
       nestedOperatorResults.addAll(itemResults);
       for (OlingoOperatorResult itemResult : itemResults) {
         stageObjects.addAll(itemResult.getStageObjects());
@@ -262,6 +301,7 @@ public class ODataExpandToMongoAggregationPipelineParser {
       UriInfo uriInfo,
       ExpandItem eOption,
       ExpandParserContext expandParserContext,
+      UrlParserMode urlParserMode,
       Map<String, ExpandElement> expandElements,
       Set<UsedNavigationProperty> usedNavigationProperties)
       throws ExpressionVisitException, ODataApplicationException {
@@ -270,7 +310,15 @@ public class ODataExpandToMongoAggregationPipelineParser {
         eOption,
         expandParserContext,
         new ParserExpandItemContext(
-            null, null, false, expandParserContext.getRootEdmEntityTypeName()),
+            null,
+            null,
+            false,
+            Collections.emptyMap(),
+            1,
+            null,
+            expandParserContext.getRootEdmEntityTypeName(),
+            null,
+            urlParserMode),
         expandElements,
         usedNavigationProperties);
   }
@@ -781,7 +829,8 @@ public class ODataExpandToMongoAggregationPipelineParser {
                         currentLevel + 1,
                         currentPath,
                         targetFullTypeName,
-                        applyOperatorResult));
+                        applyOperatorResult,
+                        parserExpandItemContext.getUrlParserMode()));
           } catch (ExpandLevelExceededException e) {
             String path = e.getEdmPath();
             if (!navProp.getName().equals(path)) {
@@ -868,7 +917,8 @@ public class ODataExpandToMongoAggregationPipelineParser {
                         currentLevel + 1,
                         currentPath,
                         targetFullTypeName,
-                        applyOperatorResult));
+                        applyOperatorResult,
+                        parserExpandItemContext.getUrlParserMode()));
           } catch (ExpandLevelExceededException e) {
             String path = e.getEdmPath();
             if (!navProp.getName().equals(path)) {
@@ -1120,29 +1170,159 @@ public class ODataExpandToMongoAggregationPipelineParser {
     return enrichers.getByPosition(position);
   }
 
+  private static boolean hasStages(OlingoOperatorResult result) {
+    return result != null
+        && result.getStageObjects() != null
+        && !result.getStageObjects().isEmpty();
+  }
+
+  private static boolean hasAnyStages(Collection<OlingoOperatorResult> results) {
+    for (OlingoOperatorResult result : results) {
+      if (hasStages(result)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static List<Bson> collectStages(Collection<OlingoOperatorResult> results) {
+    List<Bson> stages = new ArrayList<>();
+    for (OlingoOperatorResult result : results) {
+      if (hasStages(result)) {
+        stages.addAll(result.getStageObjects());
+      }
+    }
+    return stages;
+  }
+
+  private static OlingoOperatorResult resolveTargetOperatorResult(
+      OlingoOperatorType operatorType,
+      List<OlingoOperatorResult> lookupInnerOperatorResults,
+      int activeTargetStart,
+      int activeTargetCount) {
+    if (activeTargetStart < 0
+        || activeTargetCount <= 0
+        || activeTargetStart + activeTargetCount > lookupInnerOperatorResults.size()) {
+      return null;
+    }
+    if (activeTargetCount == 1) {
+      return lookupInnerOperatorResults.get(activeTargetStart);
+    }
+    List<OlingoOperatorResult> slice =
+        new ArrayList<>(
+            lookupInnerOperatorResults.subList(
+                activeTargetStart, activeTargetStart + activeTargetCount));
+    List<Bson> sliceStages = collectStages(slice);
+    Set<String> usedProps = new LinkedHashSet<>();
+    Set<String> writtenProps = new LinkedHashSet<>();
+    Set<String> addedProps = new LinkedHashSet<>();
+    Set<String> removedProps = new LinkedHashSet<>();
+    Set<UsedNavigationProperty> usedNavProps = new LinkedHashSet<>();
+    boolean documentShapeRedefined = false;
+    for (OlingoOperatorResult result : slice) {
+      if (result == null) {
+        continue;
+      }
+      if (result.getUsedMongoDocumentProperties() != null) {
+        usedProps.addAll(result.getUsedMongoDocumentProperties());
+      }
+      if (result.getWrittenMongoDocumentProperties() != null) {
+        writtenProps.addAll(result.getWrittenMongoDocumentProperties());
+      }
+      if (result.getAddedMongoDocumentProperties() != null) {
+        addedProps.addAll(result.getAddedMongoDocumentProperties());
+      }
+      if (result.getRemovedMongoDocumentProperties() != null) {
+        removedProps.addAll(result.getRemovedMongoDocumentProperties());
+      }
+      if (result.getUsedNavigationProperties() != null) {
+        usedNavProps.addAll(result.getUsedNavigationProperties());
+      }
+      documentShapeRedefined = documentShapeRedefined || result.isDocumentShapeRedefined();
+    }
+    return DefaultCustomOperatorResult.builder()
+        .withOperatorType(operatorType)
+        .withStageObjects(sliceStages)
+        .withUsedMongoDocumentProperties(new ArrayList<>(usedProps))
+        .withWrittenMongoDocumentProperties(new ArrayList<>(writtenProps))
+        .withAddedMongoDocumentProperties(new ArrayList<>(addedProps))
+        .withRemovedMongoDocumentProperties(new ArrayList<>(removedProps))
+        .withDocumentShapeRedefined(documentShapeRedefined)
+        .withUsedNavigationProperties(new ArrayList<>(usedNavProps))
+        .withNestedOperatorResults(slice)
+        .build();
+  }
+
   private static void runExpandEnrichers(
       UriInfo uriInfo,
       ExpandParserContext expandParserContext,
       OlingoOperatorType operatorType,
       CustomAggregationPipelineEnricherPosition position,
-      List<Bson> lookupPipeline,
-      List<OlingoOperatorResult> lookupInnerOperatorResults) {
+      List<OlingoOperatorResult> lookupInnerOperatorResults,
+      int targetStartIndex,
+      int targetCount,
+      UrlParserMode urlParserMode,
+      EdmMongoContextFacade targetFacade) {
     List<CustomAggregationPipelineEnricher> enrichers =
         resolveExpandEnrichers(expandParserContext, operatorType, position);
     if (enrichers.isEmpty()) {
       return;
     }
-    CustomAggregationPipelineEnricherContext enricherContext =
-        new DefaultCustomAggregationPipelineEnricherContext(operatorType, position);
+    int activeTargetStart =
+        position == CustomAggregationPipelineEnricherPosition.AFTER && targetCount > 0
+            ? targetStartIndex
+            : -1;
+    int activeTargetCount =
+        position == CustomAggregationPipelineEnricherPosition.AFTER && targetStartIndex >= 0
+            ? targetCount
+            : 0;
     for (CustomAggregationPipelineEnricher enricher : enrichers) {
       if (enricher == null) {
         continue;
       }
+      List<OlingoOperatorResult> precedingSnapshot = new ArrayList<>(lookupInnerOperatorResults);
+      List<Bson> currentStagesSnapshot = collectStages(precedingSnapshot);
+      OlingoOperatorResult currentOperatorResult =
+          resolveTargetOperatorResult(
+              operatorType, lookupInnerOperatorResults, activeTargetStart, activeTargetCount);
+      CustomAggregationPipelineEnricherContext enricherContext =
+          DefaultCustomAggregationPipelineEnricherContext.builder()
+              .withOperatorType(operatorType)
+              .withPosition(position)
+              .withCurrentStages(currentStagesSnapshot)
+              .withPrecedingOperatorResults(precedingSnapshot)
+              .withCurrentOperatorResult(currentOperatorResult)
+              .withUrlParserMode(urlParserMode)
+              .withEdmMongoContextFacade(targetFacade)
+              .build();
       OlingoOperatorResult enricherResult = enricher.handle(uriInfo, enricherContext);
-      if (enricherResult != null
-          && enricherResult.getStageObjects() != null
-          && !enricherResult.getStageObjects().isEmpty()) {
-        lookupPipeline.addAll(enricherResult.getStageObjects());
+      if (enricherResult == null) {
+        continue;
+      }
+      if (position == CustomAggregationPipelineEnricherPosition.AFTER
+          && enricherResult.isReplaceTargetOperatorResult()) {
+        if (activeTargetStart >= 0
+            && activeTargetCount > 0
+            && activeTargetStart + activeTargetCount <= lookupInnerOperatorResults.size()) {
+          if (hasStages(enricherResult)) {
+            lookupInnerOperatorResults.set(activeTargetStart, enricherResult);
+            for (int i = activeTargetCount - 1; i >= 1; i--) {
+              lookupInnerOperatorResults.remove(activeTargetStart + i);
+            }
+            activeTargetCount = 1;
+          } else {
+            for (int i = activeTargetCount - 1; i >= 0; i--) {
+              lookupInnerOperatorResults.remove(activeTargetStart + i);
+            }
+            activeTargetStart = -1;
+            activeTargetCount = 0;
+          }
+        } else if (hasStages(enricherResult)) {
+          lookupInnerOperatorResults.add(enricherResult);
+          activeTargetStart = lookupInnerOperatorResults.size() - 1;
+          activeTargetCount = 1;
+        }
+      } else if (hasStages(enricherResult)) {
         lookupInnerOperatorResults.add(enricherResult);
       }
     }
@@ -1178,6 +1358,7 @@ public class ODataExpandToMongoAggregationPipelineParser {
         parserExpandItemContext.getCurrentEdmPath() == null
             ? navProp.getName()
             : parserExpandItemContext.getCurrentEdmPath() + "." + navProp.getName();
+    UrlParserMode urlParserMode = parserExpandItemContext.getUrlParserMode();
 
     if (eOption.getFilterOption() != null
         || eOption.getOrderByOption() != null
@@ -1204,28 +1385,32 @@ public class ODataExpandToMongoAggregationPipelineParser {
                   .build()
               : targetResolver;
 
-      // $lookup with pipeline
-      List<Bson> lookupPipeline = new ArrayList<>();
-
       // 1. APPLY: BEFORE -> applyOperatorResult -> AFTER
       runExpandEnrichers(
           uriInfo,
           expandParserContext,
           OlingoOperatorType.APPLY,
           CustomAggregationPipelineEnricherPosition.BEFORE,
-          lookupPipeline,
-          lookupInnerOperatorResults);
-      if (applyOperatorResult != null) {
-        lookupPipeline.addAll(applyOperatorResult.getStageObjects());
+          lookupInnerOperatorResults,
+          -1,
+          0,
+          urlParserMode,
+          facade);
+      int applyTargetIndex = -1;
+      if (hasStages(applyOperatorResult)) {
         lookupInnerOperatorResults.add(applyOperatorResult);
+        applyTargetIndex = lookupInnerOperatorResults.size() - 1;
       }
       runExpandEnrichers(
           uriInfo,
           expandParserContext,
           OlingoOperatorType.APPLY,
           CustomAggregationPipelineEnricherPosition.AFTER,
-          lookupPipeline,
-          lookupInnerOperatorResults);
+          lookupInnerOperatorResults,
+          applyTargetIndex,
+          applyTargetIndex >= 0 ? 1 : 0,
+          urlParserMode,
+          facade);
 
       // 2. SEARCH: BEFORE -> $search -> AFTER
       runExpandEnrichers(
@@ -1233,11 +1418,15 @@ public class ODataExpandToMongoAggregationPipelineParser {
           expandParserContext,
           OlingoOperatorType.SEARCH,
           CustomAggregationPipelineEnricherPosition.BEFORE,
-          lookupPipeline,
-          lookupInnerOperatorResults);
+          lookupInnerOperatorResults,
+          -1,
+          0,
+          urlParserMode,
+          facade);
+      int searchTargetIndex = -1;
       if (eOption.getSearchOption() != null) {
         ODataSearchToMongoAtlasSearchParser searchParser =
-            lookupPipeline.isEmpty()
+            !hasAnyStages(lookupInnerOperatorResults)
                 ? resolveSearchParser(
                     expandParserContext, currentPath, (EdmEntityType) navProp.getType())
                 : resolveLookupSearchParser(
@@ -1246,16 +1435,21 @@ public class ODataExpandToMongoAggregationPipelineParser {
           throw new SearchNotEnabledForNavigationPathExpandException(currentPath);
         }
         SearchOperatorResult searchResult = searchParser.parse(eOption.getSearchOption());
-        lookupPipeline.addAll(searchResult.getStageObjects());
-        lookupInnerOperatorResults.add(searchResult);
+        if (hasStages(searchResult)) {
+          lookupInnerOperatorResults.add(searchResult);
+          searchTargetIndex = lookupInnerOperatorResults.size() - 1;
+        }
       }
       runExpandEnrichers(
           uriInfo,
           expandParserContext,
           OlingoOperatorType.SEARCH,
           CustomAggregationPipelineEnricherPosition.AFTER,
-          lookupPipeline,
-          lookupInnerOperatorResults);
+          lookupInnerOperatorResults,
+          searchTargetIndex,
+          searchTargetIndex >= 0 ? 1 : 0,
+          urlParserMode,
+          facade);
 
       // 3. FILTER: calculate -> BEFORE -> filterResult -> AFTER
       FilterOperatorResult filterResult =
@@ -1267,19 +1461,26 @@ public class ODataExpandToMongoAggregationPipelineParser {
           expandParserContext,
           OlingoOperatorType.FILTER,
           CustomAggregationPipelineEnricherPosition.BEFORE,
-          lookupPipeline,
-          lookupInnerOperatorResults);
-      if (filterResult != null) {
-        lookupPipeline.addAll(filterResult.getStageObjects());
+          lookupInnerOperatorResults,
+          -1,
+          0,
+          urlParserMode,
+          facade);
+      int filterTargetIndex = -1;
+      if (hasStages(filterResult)) {
         lookupInnerOperatorResults.add(filterResult);
+        filterTargetIndex = lookupInnerOperatorResults.size() - 1;
       }
       runExpandEnrichers(
           uriInfo,
           expandParserContext,
           OlingoOperatorType.FILTER,
           CustomAggregationPipelineEnricherPosition.AFTER,
-          lookupPipeline,
-          lookupInnerOperatorResults);
+          lookupInnerOperatorResults,
+          filterTargetIndex,
+          filterTargetIndex >= 0 ? 1 : 0,
+          urlParserMode,
+          facade);
 
       // 4. ORDERBY: calculate -> BEFORE -> orderByResult -> AFTER
       OrderByOperatorResult orderByResult =
@@ -1291,19 +1492,26 @@ public class ODataExpandToMongoAggregationPipelineParser {
           expandParserContext,
           OlingoOperatorType.ORDERBY,
           CustomAggregationPipelineEnricherPosition.BEFORE,
-          lookupPipeline,
-          lookupInnerOperatorResults);
-      if (orderByResult != null) {
-        lookupPipeline.addAll(orderByResult.getStageObjects());
+          lookupInnerOperatorResults,
+          -1,
+          0,
+          urlParserMode,
+          facade);
+      int orderByTargetIndex = -1;
+      if (hasStages(orderByResult)) {
         lookupInnerOperatorResults.add(orderByResult);
+        orderByTargetIndex = lookupInnerOperatorResults.size() - 1;
       }
       runExpandEnrichers(
           uriInfo,
           expandParserContext,
           OlingoOperatorType.ORDERBY,
           CustomAggregationPipelineEnricherPosition.AFTER,
-          lookupPipeline,
-          lookupInnerOperatorResults);
+          lookupInnerOperatorResults,
+          orderByTargetIndex,
+          orderByTargetIndex >= 0 ? 1 : 0,
+          urlParserMode,
+          facade);
 
       // 5. SKIP: calculate -> BEFORE -> skipResult -> AFTER
       SkipOperatorResult skipResult =
@@ -1315,19 +1523,26 @@ public class ODataExpandToMongoAggregationPipelineParser {
           expandParserContext,
           OlingoOperatorType.SKIP,
           CustomAggregationPipelineEnricherPosition.BEFORE,
-          lookupPipeline,
-          lookupInnerOperatorResults);
-      if (skipResult != null) {
-        lookupPipeline.addAll(skipResult.getStageObjects());
+          lookupInnerOperatorResults,
+          -1,
+          0,
+          urlParserMode,
+          facade);
+      int skipTargetIndex = -1;
+      if (hasStages(skipResult)) {
         lookupInnerOperatorResults.add(skipResult);
+        skipTargetIndex = lookupInnerOperatorResults.size() - 1;
       }
       runExpandEnrichers(
           uriInfo,
           expandParserContext,
           OlingoOperatorType.SKIP,
           CustomAggregationPipelineEnricherPosition.AFTER,
-          lookupPipeline,
-          lookupInnerOperatorResults);
+          lookupInnerOperatorResults,
+          skipTargetIndex,
+          skipTargetIndex >= 0 ? 1 : 0,
+          urlParserMode,
+          facade);
 
       // 6. TOP: calculate -> BEFORE -> topResult -> AFTER
       TopOperatorResult topResult =
@@ -1339,19 +1554,26 @@ public class ODataExpandToMongoAggregationPipelineParser {
           expandParserContext,
           OlingoOperatorType.TOP,
           CustomAggregationPipelineEnricherPosition.BEFORE,
-          lookupPipeline,
-          lookupInnerOperatorResults);
-      if (topResult != null) {
-        lookupPipeline.addAll(topResult.getStageObjects());
+          lookupInnerOperatorResults,
+          -1,
+          0,
+          urlParserMode,
+          facade);
+      int topTargetIndex = -1;
+      if (hasStages(topResult)) {
         lookupInnerOperatorResults.add(topResult);
+        topTargetIndex = lookupInnerOperatorResults.size() - 1;
       }
       runExpandEnrichers(
           uriInfo,
           expandParserContext,
           OlingoOperatorType.TOP,
           CustomAggregationPipelineEnricherPosition.AFTER,
-          lookupPipeline,
-          lookupInnerOperatorResults);
+          lookupInnerOperatorResults,
+          topTargetIndex,
+          topTargetIndex >= 0 ? 1 : 0,
+          urlParserMode,
+          facade);
 
       // 7. EXPAND: BEFORE -> nextLevelResults & nestedExpandResult -> AFTER
       boolean isNotLastLevelLookUp = currentLevel != maxLevel;
@@ -1369,8 +1591,12 @@ public class ODataExpandToMongoAggregationPipelineParser {
           expandParserContext,
           OlingoOperatorType.EXPAND,
           CustomAggregationPipelineEnricherPosition.BEFORE,
-          lookupPipeline,
-          lookupInnerOperatorResults);
+          lookupInnerOperatorResults,
+          -1,
+          0,
+          urlParserMode,
+          facade);
+      int expandTargetStartIndex = lookupInnerOperatorResults.size();
       if (currentLevel != maxLevel && !skipNextLevel) {
         List<OlingoOperatorResult> nextLevelResults =
             prepareLookUpStage(
@@ -1389,23 +1615,24 @@ public class ODataExpandToMongoAggregationPipelineParser {
                 targetResolver,
                 applyOperatorResult);
         lookupInnerOperatorResults.addAll(nextLevelResults);
-        for (OlingoOperatorResult nextLevelResult : nextLevelResults) {
-          lookupPipeline.addAll(nextLevelResult.getStageObjects());
-        }
       }
-      if (nestedExpandResult != null) {
-        lookupPipeline.addAll(nestedExpandResult.getStageObjects());
-        if (!nestedExpandResult.getStageObjects().isEmpty()) {
-          lookupInnerOperatorResults.add(nestedExpandResult);
-        }
+      if (nestedExpandResult != null && hasStages(nestedExpandResult)) {
+        lookupInnerOperatorResults.add(nestedExpandResult);
+      }
+      int expandTargetCount = lookupInnerOperatorResults.size() - expandTargetStartIndex;
+      if (expandTargetCount == 0) {
+        expandTargetStartIndex = -1;
       }
       runExpandEnrichers(
           uriInfo,
           expandParserContext,
           OlingoOperatorType.EXPAND,
           CustomAggregationPipelineEnricherPosition.AFTER,
-          lookupPipeline,
-          lookupInnerOperatorResults);
+          lookupInnerOperatorResults,
+          expandTargetStartIndex,
+          expandTargetCount,
+          urlParserMode,
+          facade);
 
       // 8. SELECT: calculate -> BEFORE -> selectOperatorResult (and temporary $unset) -> AFTER
       SelectOperatorResult selectOperatorResult = null;
@@ -1435,17 +1662,20 @@ public class ODataExpandToMongoAggregationPipelineParser {
           expandParserContext,
           OlingoOperatorType.SELECT,
           CustomAggregationPipelineEnricherPosition.BEFORE,
-          lookupPipeline,
-          lookupInnerOperatorResults);
-      if (selectOperatorResult != null) {
-        lookupPipeline.addAll(selectOperatorResult.getStageObjects());
+          lookupInnerOperatorResults,
+          -1,
+          0,
+          urlParserMode,
+          facade);
+      int selectTargetIndex = -1;
+      if (hasStages(selectOperatorResult)) {
         lookupInnerOperatorResults.add(selectOperatorResult);
+        selectTargetIndex = lookupInnerOperatorResults.size() - 1;
       }
       if (selectOperatorResult != null
           && !selectOperatorResult.getRequestedFields().contains(lookupMongoStartWith)) {
         // Remove lookupMongoStartWith as not selected field
         Document unsetStage = new Document("$unset", lookupMongoStartWith);
-        lookupPipeline.add(unsetStage);
         lookupInnerOperatorResults.add(
             DefaultExpandNestedStageResult.builder()
                 .withStageObjects(Collections.singletonList(unsetStage))
@@ -1457,9 +1687,13 @@ public class ODataExpandToMongoAggregationPipelineParser {
           expandParserContext,
           OlingoOperatorType.SELECT,
           CustomAggregationPipelineEnricherPosition.AFTER,
-          lookupPipeline,
-          lookupInnerOperatorResults);
+          lookupInnerOperatorResults,
+          selectTargetIndex,
+          selectTargetIndex >= 0 ? 1 : 0,
+          urlParserMode,
+          facade);
 
+      List<Bson> lookupPipeline = collectStages(lookupInnerOperatorResults);
       if (!lookupPipeline.isEmpty()) {
         lookupInnerObject.append("pipeline", lookupPipeline);
       }
@@ -1597,6 +1831,7 @@ public class ODataExpandToMongoAggregationPipelineParser {
 
     private final com.github.starnowski.jamolingo.core.operators.apply.ApplyOperatorResult
         parentApplyOperatorResult;
+    private final UrlParserMode urlParserMode;
 
     public ParserExpandItemContext(
         String root,
@@ -1611,6 +1846,7 @@ public class ODataExpandToMongoAggregationPipelineParser {
           1,
           null,
           sourceFullTypeName,
+          null,
           null);
     }
 
@@ -1625,6 +1861,7 @@ public class ODataExpandToMongoAggregationPipelineParser {
           addCleanUpEmptyPropertiesStage,
           accumulatedLevels,
           1,
+          null,
           null,
           null,
           null);
@@ -1646,6 +1883,7 @@ public class ODataExpandToMongoAggregationPipelineParser {
           currentNestedLevel,
           currentEdmPath,
           sourceFullTypeName,
+          null,
           null);
     }
 
@@ -1659,6 +1897,29 @@ public class ODataExpandToMongoAggregationPipelineParser {
         String sourceFullTypeName,
         com.github.starnowski.jamolingo.core.operators.apply.ApplyOperatorResult
             parentApplyOperatorResult) {
+      this(
+          root,
+          idProperties,
+          addCleanUpEmptyPropertiesStage,
+          accumulatedLevels,
+          currentNestedLevel,
+          currentEdmPath,
+          sourceFullTypeName,
+          parentApplyOperatorResult,
+          null);
+    }
+
+    public ParserExpandItemContext(
+        String root,
+        Set<String> idProperties,
+        boolean addCleanUpEmptyPropertiesStage,
+        Map<String, Integer> accumulatedLevels,
+        int currentNestedLevel,
+        String currentEdmPath,
+        String sourceFullTypeName,
+        com.github.starnowski.jamolingo.core.operators.apply.ApplyOperatorResult
+            parentApplyOperatorResult,
+        UrlParserMode urlParserMode) {
       this.root = root;
       this.idProperties =
           Collections.unmodifiableSet(idProperties == null ? Collections.emptySet() : idProperties);
@@ -1672,6 +1933,11 @@ public class ODataExpandToMongoAggregationPipelineParser {
       this.currentEdmPath = currentEdmPath;
       this.sourceFullTypeName = sourceFullTypeName;
       this.parentApplyOperatorResult = parentApplyOperatorResult;
+      this.urlParserMode = urlParserMode;
+    }
+
+    public UrlParserMode getUrlParserMode() {
+      return urlParserMode;
     }
 
     public com.github.starnowski.jamolingo.core.operators.apply.ApplyOperatorResult

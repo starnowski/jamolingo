@@ -21,9 +21,33 @@ class DefaultCustomOperatorResultTest extends Specification {
         defaultBuilt.getUsedNavigationProperties().isEmpty()
         defaultBuilt.getNestedOperatorResults().isEmpty()
         defaultBuilt.getFacetOperatorResults().isEmpty()
+        !defaultBuilt.isReplaceTargetOperatorResult()
 
         nullArgsBuilt == defaultBuilt
         nullArgsBuilt.hashCode() == defaultBuilt.hashCode()
+    }
+
+    def "should default isReplaceTargetOperatorResult to false on OlingoOperatorResult interface"() {
+        given:
+        OlingoOperatorResult minimal = new OlingoOperatorResult() {
+            @Override
+            List getStageObjects() { return [] }
+            @Override
+            List getUsedMongoDocumentProperties() { return [] }
+            @Override
+            List getWrittenMongoDocumentProperties() { return [] }
+            @Override
+            List getAddedMongoDocumentProperties() { return [] }
+            @Override
+            List getRemovedMongoDocumentProperties() { return [] }
+            @Override
+            boolean isDocumentShapeRedefined() { return false }
+            @Override
+            OlingoOperatorType getOperatorType() { return OlingoOperatorType.CUSTOM }
+        }
+
+        expect:
+        !minimal.isReplaceTargetOperatorResult()
     }
 
     def "should support custom operatorType, defensive copies, immutability, copy builder, equals, hashCode, and toString"() {
@@ -65,7 +89,21 @@ class DefaultCustomOperatorResultTest extends Specification {
                 .withUsedNavigationProperties(mutableNavs)
                 .withNestedOperatorResults(mutableNested)
                 .withFacetOperatorResults(mutableFacets)
+                .withReplaceTargetOperatorResult(true)
                 .build()
+
+        def result11Arg = new DefaultCustomOperatorResult(
+                OlingoOperatorType.FILTER,
+                [stage],
+                ["tenantId"],
+                ["computedField"],
+                ["computedField"],
+                ["secretField"],
+                true,
+                [navProp],
+                [nested],
+                ["customFacet": [facetResult], "emptyFacet": []],
+                true)
 
         mutableStages.clear()
         mutableUsed.clear()
@@ -88,6 +126,10 @@ class DefaultCustomOperatorResultTest extends Specification {
                 .withDefaultCustomOperatorResult(result1)
                 .withDocumentShapeRedefined(false)
                 .build()
+        def resultDifferentReplace = DefaultCustomOperatorResult.builder()
+                .withDefaultCustomOperatorResult(result1)
+                .withReplaceTargetOperatorResult(false)
+                .build()
 
         then:
         result1.getOperatorType() == OlingoOperatorType.FILTER
@@ -100,18 +142,23 @@ class DefaultCustomOperatorResultTest extends Specification {
         result1.getUsedNavigationProperties() == [navProp]
         result1.getNestedOperatorResults() == [nested]
         result1.getFacetOperatorResults() == ["customFacet": [facetResult], "emptyFacet": []]
+        result1.isReplaceTargetOperatorResult()
 
         result1 == result1
         result1 == resultCopy
+        result1 == result11Arg
         result1.hashCode() == resultCopy.hashCode()
+        result1.hashCode() == result11Arg.hashCode()
         result1 != resultDifferentType
         result1 != resultDifferentShape
+        result1 != resultDifferentReplace
         result1 != null
         result1 != "other"
 
         result1.toString().contains("operatorType=FILTER")
         result1.toString().contains("documentShapeRedefined=true")
         result1.toString().contains("facetOperatorResults=")
+        result1.toString().contains("replaceTargetOperatorResult=true")
 
         when:
         result1.getStageObjects().add(stage)

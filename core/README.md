@@ -168,7 +168,7 @@ The `$expand` operator allows clients to include related resources in the respon
 - Allows limiting the maximum number of explicitly nested `$expand` operations to prevent performance issues (throws `NestedExpandLevelExceededException` when exceeded).
 - Throws `CannotHandleExpandWithApplyByGraphLookupException` when an `$expand` operator contains an inner `$apply` option and is configured to be handled by the `$graphLookup` stage (e.g., when `$levels` > 1 or `$levels=max` and `useLookupForLevelGreaterThanOne` is `false`), as `$graphLookup` does not support inner pipeline transformations. To translate inner `$apply` operations for multi-level expansions, configure `useLookupForLevelGreaterThanOne(true)` on `ExpandParserContext`.
 - Reports all expanded navigation properties as well as navigation properties referenced in nested `$filter`, `$orderby`, `$select`, `$apply`, and nested `$expand` options via `getUsedNavigationProperties()`.
-- Supports custom aggregation pipeline enrichers (`CustomAggregationPipelineEnricher`) registered in the `Expand` or `Global` scope on `ExpandParserContext` (with `Expand` overriding `Global` per operator type and position). Enrichers execute inside `$lookup` inner pipelines. Throws `CannotHandleExpandWithCustomEnrichersByGraphLookupException` when expand-applicable custom enrichers are configured and an `$expand` item is handled by the `$graphLookup` stage (e.g., when `$levels` > 1 or `$levels=max` and `useLookupForLevelGreaterThanOne` is `false`), because `$graphLookup` stages do not have an inner aggregation pipeline; enable `withUseLookupForLevelGreaterThanOne(true)` on `ExpandParserContext` to use custom enrichers with multi-level expands. Use `parse(UriInfo, ExpandOption, ExpandParserContext)` to pass `UriInfo` to enrichers.
+- Supports custom aggregation pipeline enrichers (`CustomAggregationPipelineEnricher`) registered in the `Expand` or `Global` scope on `ExpandParserContext` (with `Expand` overriding `Global` per operator type and position). Enrichers execute inside `$lookup` inner pipelines and receive an immutable `CustomAggregationPipelineEnricherContext` snapshot scoped strictly to the current `$lookup` sub-pipeline (its accumulated `currentStages` and `precedingOperatorResults`, the target operator's `currentOperatorResult` in `AFTER` hooks, the expanded entity's `EdmMongoContextFacade`, and the active `UrlParserMode` when invoked via `UrlParser` or `parse(UriInfo, ExpandOption, ExpandParserContext, UrlParserMode)`). `AFTER` enrichers can opt in via `OlingoOperatorResult.isReplaceTargetOperatorResult()` (e.g., `DefaultCustomOperatorResult.Builder.withReplaceTargetOperatorResult(true)`) to replace or remove the target operator result in place while keeping `$lookup.pipeline` and `getNestedOperatorResults()` synchronized. Throws `CannotHandleExpandWithCustomEnrichersByGraphLookupException` when expand-applicable custom enrichers are configured and an `$expand` item is handled by the `$graphLookup` stage (e.g., when `$levels` > 1 or `$levels=max` and `useLookupForLevelGreaterThanOne` is `false`), because `$graphLookup` stages do not have an inner aggregation pipeline; enable `withUseLookupForLevelGreaterThanOne(true)` on `ExpandParserContext` to use custom enrichers with multi-level expands. Use `parse(UriInfo, ExpandOption, ExpandParserContext)` (or the 4-argument overload with `UrlParserMode`) to pass `UriInfo` to enrichers.
 
 **Usage:**
 
@@ -451,7 +451,9 @@ The `UrlParser` class (`com.github.starnowski.jamolingo.core.operators.url.UrlPa
     - **Global** (`addGlobalCustomAggregationPipelineEnricher*`): Fallback scope executed in both root `UrlParser` processing and `$expand` (`$lookup`) processing when no higher-priority scope-specific enricher is registered for that `(OlingoOperatorType, position)`.
     - **Root** (`addRootCustomAggregationPipelineEnricher*`): Executed only during root `UrlParser` processing; overrides `Global` for any `(OlingoOperatorType, position)` slot where one or more `Root` enrichers are registered.
     - **Expand** (`addExpandCustomAggregationPipelineEnricher*`): Executed only during `$expand` (`$lookup`) processing; overrides `Global` for any `(OlingoOperatorType, position)` slot where one or more `Expand` enrichers are registered.
-    - Enrichers execute even when the corresponding OData query option is absent from `UriInfo` (enabling cross-cutting filters such as tenant isolation or soft-delete guards), and returning `null` or a result with empty `stageObjects` emits no stages. Use `DefaultCustomOperatorResult` (defaulting to `OlingoOperatorType.CUSTOM`) or any `OlingoOperatorResult` implementation.
+    - Enrichers execute even when the corresponding OData query option is absent from `UriInfo` (enabling cross-cutting filters such as tenant isolation, soft-delete guards, or default `$sort` stages), and returning `null` or a result with empty `stageObjects` (with `isReplaceTargetOperatorResult() == false`) emits no stages. Use `DefaultCustomOperatorResult` (defaulting to `OlingoOperatorType.CUSTOM`) or any `OlingoOperatorResult` implementation.
+    - **Pipeline state inspection (`CustomAggregationPipelineEnricherContext`)**: Each enricher receives an immutable snapshot exposing `getCurrentStages()`, `getPrecedingOperatorResults()`, `getCurrentOperatorResult()` (present for `AFTER` hooks when the target operator produced a result), `getUrlParserMode()` (`LIST`, `COUNT`, or `LIST_COUNT`), and `getEdmMongoContextFacade()` (root facade at root; target entity facade inside `$expand`). In `LIST_COUNT` mode, enrichers inside `$facet.list` and `$facet.count` observe pre-facet stages plus their own branch stages emitted so far, and chained enrichers on the same `(OlingoOperatorType, position)` observe stages added, replaced, or removed by earlier enrichers.
+    - **Opt-in target operator replacement (`OlingoOperatorResult.isReplaceTargetOperatorResult()`)**: Returning a result with `withReplaceTargetOperatorResult(true)` from an `AFTER` enricher replaces the target operator's `OlingoOperatorResult` in place (updating `getStageObjects()`, `getNestedOperatorResults()`, `getFacetOperatorResults()`, and aggregated metadata consistently). Returning empty stages with `withReplaceTargetOperatorResult(true)` removes the target operator result, and when the target operator was absent from `UriInfo`, non-empty stages are cleanly inserted at the operator's position.
 
 **Usage:**
 
@@ -506,6 +508,34 @@ UrlParserContext enrichedContext = DefaultUrlParserContext.builder()
         (uri, ctx) -> DefaultCustomOperatorResult.builder()
             .withStageObjects(List.of(new Document("$match", new Document("tenantId", "acme").append("deleted", false))))
             .build())
+    // Stage-aware AFTER ORDERBY enricher: amends existing $sort with a deterministic _id tie-breaker
+    // (or emits a default $sort when $orderby is absent) in LIST, LIST_COUNT ($facet.list), and $expand
+    .addGlobalCustomAggregationPipelineEnricherAfter(
+        OlingoOperatorType.ORDERBY,
+        (uri, ctx) -> {
+            if (ctx.getCurrentOperatorResult().isPresent()) {
+                OlingoOperatorResult current = ctx.getCurrentOperatorResult().get();
+                Document origSort = ((Document) current.getStageObjects().get(0)).get("$sort", Document.class);
+                Document mergedSort = new Document(origSort);
+                mergedSort.putIfAbsent("_id", 1);
+                List<String> usedProps = new ArrayList<>(current.getUsedMongoDocumentProperties());
+                if (!usedProps.contains("_id")) {
+                    usedProps.add("_id");
+                }
+                return DefaultCustomOperatorResult.builder()
+                    .withOperatorType(ctx.getOperatorType())
+                    .withStageObjects(List.of(new Document("$sort", mergedSort)))
+                    .withUsedMongoDocumentProperties(usedProps)
+                    .withReplaceTargetOperatorResult(true)
+                    .build();
+            }
+            return DefaultCustomOperatorResult.builder()
+                .withOperatorType(ctx.getOperatorType())
+                .withStageObjects(List.of(new Document("$sort", new Document("_id", 1))))
+                .withUsedMongoDocumentProperties(List.of("_id"))
+                .withReplaceTargetOperatorResult(true)
+                .build();
+        })
     .build();
 ```
 

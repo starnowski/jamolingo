@@ -84,6 +84,19 @@ public interface OlingoOperatorResult {
   }
 
   /**
+   * Indicates whether an {@link CustomAggregationPipelineEnricher} result returned from an {@link
+   * CustomAggregationPipelineEnricherPosition#AFTER} hook should replace the target operator's
+   * {@link OlingoOperatorResult} instead of appending stages after it. When true and this result
+   * has empty stages, the target operator's result is removed; when the target operator was absent,
+   * non-empty stages are inserted at the operator's position. Defaults to false (append semantics).
+   *
+   * @return true to replace or remove the target operator result, false to append stages
+   */
+  default boolean isReplaceTargetOperatorResult() {
+    return false;
+  }
+
+  /**
    * Returns the type of this OData operator result.
    *
    * @return the operator type

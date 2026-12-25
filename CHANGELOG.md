@@ -29,6 +29,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+#### Core Module
+*   Added backward-compatible default methods `getCurrentStages()`, `getPrecedingOperatorResults()`, `getCurrentOperatorResult()`, `getUrlParserMode()`, and `getEdmMongoContextFacade()` to `com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineEnricherContext` [80](https://github.com/starnowski/jamolingo/issues/80)
+*   Added 7-argument constructor and `Builder` methods (`withCurrentStages`, `withPrecedingOperatorResults`, `withCurrentOperatorResult`, `withUrlParserMode`, `withEdmMongoContextFacade`) to `com.github.starnowski.jamolingo.core.operators.DefaultCustomAggregationPipelineEnricherContext` [80](https://github.com/starnowski/jamolingo/issues/80)
+*   Added backward-compatible default method `isReplaceTargetOperatorResult()` to `com.github.starnowski.jamolingo.core.operators.OlingoOperatorResult` [80](https://github.com/starnowski/jamolingo/issues/80)
+*   Added 11-argument constructor and `withReplaceTargetOperatorResult(boolean)` builder method to `com.github.starnowski.jamolingo.core.operators.DefaultCustomOperatorResult` [80](https://github.com/starnowski/jamolingo/issues/80)
+*   Added 4-argument `parse(UriInfo, ExpandOption, ExpandParserContext, UrlParserMode)` overload to `com.github.starnowski.jamolingo.core.operators.expand.ODataExpandToMongoAggregationPipelineParser` [80](https://github.com/starnowski/jamolingo/issues/80)
+
+### Changed
+
+#### Core Module
+*   Enhanced `com.github.starnowski.jamolingo.core.operators.url.UrlParser` to populate immutable enriched `CustomAggregationPipelineEnricherContext` snapshots across all operator and mode hooks in `LIST`, `COUNT`, and `LIST_COUNT` (`$facet`) modes, support opt-in `AFTER` operator result replacement/removal via `OlingoOperatorResult#isReplaceTargetOperatorResult()`, and propagate active `UrlParserMode` into `$expand` parsing [80](https://github.com/starnowski/jamolingo/issues/80)
+*   Enhanced `com.github.starnowski.jamolingo.core.operators.expand.ODataExpandToMongoAggregationPipelineParser` to populate isolated sub-pipeline `CustomAggregationPipelineEnricherContext` snapshots (including target `EdmMongoContextFacade` and propagated `UrlParserMode`) and support opt-in `AFTER` operator result replacement/removal inside `$lookup` pipelines [80](https://github.com/starnowski/jamolingo/issues/80)
+
 ## [0.11.2] - 2026-12-23
 
 ### Added
