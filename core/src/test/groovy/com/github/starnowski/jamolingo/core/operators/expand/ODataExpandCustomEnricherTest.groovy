@@ -1,10 +1,14 @@
 package com.github.starnowski.jamolingo.core.operators.expand
 
 import com.github.starnowski.jamolingo.core.AbstractSpecification
+import com.github.starnowski.jamolingo.core.api.EdmMongoContextFacade
+import com.github.starnowski.jamolingo.core.context.DefaultEdmMongoContextFacade
 import com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineEnricher
+import com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineEnricherContext
 import com.github.starnowski.jamolingo.core.operators.CustomAggregationPipelineEnricherPosition
 import com.github.starnowski.jamolingo.core.operators.DefaultCustomOperatorResult
 import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType
+import com.github.starnowski.jamolingo.core.operators.url.UrlParserMode
 import com.github.starnowski.jamolingo.core.operators.search.ODataSearchToMongoAtlasSearchLookupParser
 import com.github.starnowski.jamolingo.core.operators.search.ODataSearchToMongoAtlasSearchOptions
 import com.github.starnowski.jamolingo.core.operators.search.ODataSearchToMongoAtlasSearchParser
@@ -284,5 +288,241 @@ class ODataExpandCustomEnricherTest extends AbstractSpecification {
         OlingoOperatorType.APPLY  | CustomAggregationPipelineEnricherPosition.BEFORE
         OlingoOperatorType.APPLY  | CustomAggregationPipelineEnricherPosition.AFTER
         OlingoOperatorType.SEARCH | CustomAggregationPipelineEnricherPosition.BEFORE
+    }
+
+    def "should populate standalone expand enricher context with target facade, empty urlParserMode, and optional propagated urlParserMode"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_tree.xml")
+        UriInfo uriInfo = new Parser(edm, OData.newInstance())
+                .parseUri("treeType1s", "\$expand=treeType2s(\$filter=index gt 0;\$orderby=index asc)", null, null)
+
+        EdmMongoContextFacade rootFacade = DefaultEdmMongoContextFacade.builder().build()
+        EdmMongoContextFacade treeType2Facade = DefaultEdmMongoContextFacade.builder().build()
+        def captured = []
+
+        def mappedExpandContext = ODataExpandToMongoAggregationPipelineParser.DefaultExpandParserContext.builder()
+                .withRootEdmMongoContextFacade(rootFacade)
+                .withEdmTypeMapping(["MyService.TreeType2": treeType2Facade])
+                .addExpandCustomAggregationPipelineEnricherAfter(OlingoOperatorType.ORDERBY) { uri, ctx ->
+                    captured << [
+                            mode     : ctx.getUrlParserMode(),
+                            facade   : ctx.getEdmMongoContextFacade(),
+                            stages   : ctx.getCurrentStages(),
+                            preceding: ctx.getPrecedingOperatorResults(),
+                            current  : ctx.getCurrentOperatorResult()
+                    ]
+                    return null
+                }
+                .build()
+
+        def unmappedExpandContext = ODataExpandToMongoAggregationPipelineParser.DefaultExpandParserContext.builder()
+                .withRootEdmMongoContextFacade(rootFacade)
+                .addExpandCustomAggregationPipelineEnricherAfter(OlingoOperatorType.ORDERBY) { uri, ctx ->
+                    captured << [
+                            mode  : ctx.getUrlParserMode(),
+                            facade: ctx.getEdmMongoContextFacade()
+                    ]
+                    return null
+                }
+                .build()
+
+        def tested = new ODataExpandToMongoAggregationPipelineParser()
+
+        when:
+        tested.parse(uriInfo, uriInfo.getExpandOption(), mappedExpandContext)
+        tested.parse(uriInfo, uriInfo.getExpandOption(), mappedExpandContext, UrlParserMode.LIST_COUNT)
+        tested.parse(uriInfo, uriInfo.getExpandOption(), unmappedExpandContext)
+
+        then:
+        captured.size() == 3
+
+        // 1. Standalone 3-arg parse: empty UrlParserMode, mapped target facade, sub-pipeline state
+        captured[0].mode.isEmpty()
+        captured[0].facade.isPresent()
+        captured[0].facade.get().is(treeType2Facade)
+        captured[0].stages.size() == 2
+        captured[0].preceding.collect { it.getOperatorType() } == [OlingoOperatorType.FILTER, OlingoOperatorType.ORDERBY]
+        captured[0].current.isPresent()
+        captured[0].current.get().getOperatorType() == OlingoOperatorType.ORDERBY
+
+        // 2. 4-arg parse with UrlParserMode: propagates LIST_COUNT
+        captured[1].mode == Optional.of(UrlParserMode.LIST_COUNT)
+        captured[1].facade.get().is(treeType2Facade)
+
+        // 3. Unmapped target entity: receives a default target facade (NOT rootFacade)
+        captured[2].mode.isEmpty()
+        captured[2].facade.isPresent()
+        !captured[2].facade.get().is(rootFacade)
+    }
+
+    def "should isolate sub-pipeline stages and facades across nested expand and multi-level lookup"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_tree.xml")
+        def tested = new ODataExpandToMongoAggregationPipelineParser()
+
+        // 1. Nested expand: treeType2s($filter=index gt 0;$expand=category)
+        EdmMongoContextFacade treeType2Facade = DefaultEdmMongoContextFacade.builder().build()
+        EdmMongoContextFacade categoryFacade = DefaultEdmMongoContextFacade.builder().build()
+        def nestedCaptured = []
+
+        UriInfo nestedUri = new Parser(edm, OData.newInstance())
+                .parseUri("treeType1s", "\$expand=treeType2s(\$filter=index gt 0;\$expand=category)", null, null)
+        def nestedContext = ODataExpandToMongoAggregationPipelineParser.DefaultExpandParserContext.builder()
+                .withEdmTypeMapping([
+                        "MyService.TreeType2": treeType2Facade,
+                        "MyService.Category" : categoryFacade
+                ])
+                .addExpandCustomAggregationPipelineEnricherAfter(OlingoOperatorType.FILTER) { uri, ctx ->
+                    nestedCaptured << [facade: ctx.getEdmMongoContextFacade().get(), stages: ctx.getCurrentStages(), current: ctx.getCurrentOperatorResult()]
+                    return DefaultCustomOperatorResult.builder().withStageObjects([markerStage("after_filter")]).build()
+                }
+                .build()
+
+        // 2. Multi-level lookup: children($levels=2;$filter=index gt 0) with useLookupForLevelGreaterThanOne=true
+        def multiLevelCaptured = []
+        UriInfo multiLevelUri = new Parser(edm, OData.newInstance())
+                .parseUri("treeType1s", "\$expand=children(\$levels=2;\$filter=index gt 0)", null, null)
+        def multiLevelContext = ODataExpandToMongoAggregationPipelineParser.DefaultExpandParserContext.builder()
+                .withUseLookupForLevelGreaterThanOne(true)
+                .addExpandCustomAggregationPipelineEnricherBefore(OlingoOperatorType.FILTER) { uri, ctx ->
+                    multiLevelCaptured << ctx.getCurrentStages()
+                    return DefaultCustomOperatorResult.builder().withStageObjects([markerStage("level_before_filter")]).build()
+                }
+                .build()
+
+        when:
+        tested.parse(nestedUri, nestedUri.getExpandOption(), nestedContext)
+        tested.parse(multiLevelUri, multiLevelUri.getExpandOption(), multiLevelContext)
+
+        then:
+        // Category inner expand runs first (nestedExpandResult prepared before outer prepareLookUpStage)
+        nestedCaptured.size() == 2
+        def categoryCapture = nestedCaptured.find { it.facade.is(categoryFacade) }
+        def treeType2Capture = nestedCaptured.find { it.facade.is(treeType2Facade) }
+        categoryCapture != null
+        treeType2Capture != null
+        // Category has no $filter option -> empty currentStages & empty currentOperatorResult
+        categoryCapture.stages.isEmpty()
+        categoryCapture.current.isEmpty()
+        // TreeType2 has $filter=index gt 0 -> 1 stage & FILTER currentOperatorResult (no category stages)
+        treeType2Capture.stages.size() == 1
+        treeType2Capture.current.isPresent()
+        treeType2Capture.current.get().getOperatorType() == OlingoOperatorType.FILTER
+
+        // Multi-level lookup: both level 1 and level 2 start with empty currentStages before FILTER
+        multiLevelCaptured.size() == 2
+        multiLevelCaptured[0].isEmpty()
+        multiLevelCaptured[1].isEmpty()
+    }
+
+    def "should support replacement, removal, and chained AFTER enrichers inside lookup pipelines keeping pipeline and nested results synchronized"() {
+        given:
+        Edm edm = loadEmdProvider("edm/edm_tree.xml")
+        def tested = new ODataExpandToMongoAggregationPipelineParser()
+
+        // 1. ORDERBY tie-breaker replacement + chained AFTER enricher + SELECT replacement keeping $unset
+        UriInfo queryUri = new Parser(edm, OData.newInstance())
+                .parseUri("treeType1s", "\$expand=treeType2s(\$filter=index gt 0;\$orderby=index desc;\$select=index)", null, null)
+
+        def chainedAfterOrderBySeen = null
+        def replaceContext = ODataExpandToMongoAggregationPipelineParser.DefaultExpandParserContext.builder()
+                .addExpandCustomAggregationPipelineEnricherAfter(OlingoOperatorType.ORDERBY) { uri, ctx ->
+                    Document origSort = ((Document) ctx.getCurrentOperatorResult().get().getStageObjects()[0]).get('$sort', Document)
+                    return DefaultCustomOperatorResult.builder()
+                            .withOperatorType(ctx.getOperatorType())
+                            .withStageObjects([new Document('$sort', new Document(origSort).append("categoryId", 1))])
+                            .withReplaceTargetOperatorResult(true)
+                            .build()
+                }
+                .addExpandCustomAggregationPipelineEnricherAfter(OlingoOperatorType.ORDERBY) { uri, ctx ->
+                    chainedAfterOrderBySeen = ctx.getCurrentOperatorResult().get().getStageObjects()
+                    Document step1Sort = ((Document) ctx.getCurrentOperatorResult().get().getStageObjects()[0]).get('$sort', Document)
+                    return DefaultCustomOperatorResult.builder()
+                            .withOperatorType(ctx.getOperatorType())
+                            .withStageObjects([new Document('$sort', new Document(step1Sort).append("_id", 1))])
+                            .withReplaceTargetOperatorResult(true)
+                            .build()
+                }
+                .addExpandCustomAggregationPipelineEnricherAfter(OlingoOperatorType.SELECT) { uri, ctx ->
+                    assert ctx.getCurrentOperatorResult().isPresent()
+                    assert ctx.getCurrentOperatorResult().get().getOperatorType() == OlingoOperatorType.SELECT
+                    return DefaultCustomOperatorResult.builder()
+                            .withOperatorType(OlingoOperatorType.SELECT)
+                            .withStageObjects([new Document('$project', new Document("index", 1).append("_id", 1))])
+                            .withReplaceTargetOperatorResult(true)
+                            .build()
+                }
+                .build()
+
+        // 2. Removing the only inner operator via empty replacement reverts lookup to simple lookup (no pipeline)
+        UriInfo filterOnlyUri = new Parser(edm, OData.newInstance())
+                .parseUri("treeType1s", "\$expand=treeType2s(\$filter=index gt 0)", null, null)
+        def removeOnlyStageContext = ODataExpandToMongoAggregationPipelineParser.DefaultExpandParserContext.builder()
+                .addExpandCustomAggregationPipelineEnricherAfter(OlingoOperatorType.FILTER) { uri, ctx ->
+                    DefaultCustomOperatorResult.builder()
+                            .withStageObjects([])
+                            .withReplaceTargetOperatorResult(true)
+                            .build()
+                }
+                .build()
+
+        // 3. Multi-result EXPAND slice replacement (nested $expand + recursive level lookup)
+        UriInfo multiExpandUri = new Parser(edm, OData.newInstance())
+                .parseUri("treeType1s", "\$expand=children(\$levels=2;\$expand=category)", null, null)
+        def capturedExpandTarget = null
+        def replaceExpandSliceContext = ODataExpandToMongoAggregationPipelineParser.DefaultExpandParserContext.builder()
+                .withUseLookupForLevelGreaterThanOne(true)
+                .addExpandCustomAggregationPipelineEnricherAfter(OlingoOperatorType.EXPAND) { uri, ctx ->
+                    if (ctx.getCurrentOperatorResult().isPresent()
+                            && ctx.getCurrentOperatorResult().get().getNestedOperatorResults().size() > 1) {
+                        capturedExpandTarget = ctx.getCurrentOperatorResult().get()
+                        return DefaultCustomOperatorResult.builder()
+                                .withOperatorType(OlingoOperatorType.EXPAND)
+                                .withStageObjects([markerStage("replaced_expand_slice")])
+                                .withReplaceTargetOperatorResult(true)
+                                .build()
+                    }
+                    return null
+                }
+                .build()
+
+        when:
+        def replaceResult = tested.parse(queryUri, queryUri.getExpandOption(), replaceContext)
+        def removeOnlyResult = tested.parse(filterOnlyUri, filterOnlyUri.getExpandOption(), removeOnlyStageContext)
+        def replaceSliceResult = tested.parse(multiExpandUri, multiExpandUri.getExpandOption(), replaceExpandSliceContext)
+
+        then:
+        // 1. ORDERBY doubly amended in-place and SELECT replaced while preserving trailing $unset
+        chainedAfterOrderBySeen == [new Document('$sort', new Document("index", -1).append("categoryId", 1))]
+        def lookupDoc = ((Document) replaceResult.getStageObjects()[0]).get('$lookup', Document)
+        def lookupPipeline = lookupDoc.getList("pipeline", Bson)
+        lookupPipeline.size() == 4
+        ((Document) lookupPipeline[0]).containsKey('$match')
+        lookupPipeline[1] == new Document('$sort', new Document("index", -1).append("categoryId", 1).append("_id", 1))
+        lookupPipeline[2] == new Document('$project', new Document("index", 1).append("_id", 1))
+        ((Document) lookupPipeline[3]).containsKey('$unset')
+
+        // Nested operator results match lookupPipeline 1-to-1
+        def innerResults = replaceResult.getNestedOperatorResults()[0].getNestedOperatorResults()
+        innerResults.collect { it.getOperatorType() } == [
+                OlingoOperatorType.FILTER,
+                OlingoOperatorType.ORDERBY,
+                OlingoOperatorType.SELECT,
+                OlingoOperatorType.EXPAND_NESTED_STAGE
+        ]
+        innerResults.collectMany { it.getStageObjects() } == lookupPipeline
+
+        // 2. Removing the only FILTER stage leaves simple lookup with no pipeline and empty nested results
+        def simpleLookupDoc = ((Document) removeOnlyResult.getStageObjects()[0]).get('$lookup', Document)
+        !simpleLookupDoc.containsKey("pipeline")
+        removeOnlyResult.getNestedOperatorResults()[0].getNestedOperatorResults().isEmpty()
+
+        // 3. Multi-result EXPAND slice (next-level lookup + nested category expand) replaced cleanly
+        capturedExpandTarget != null
+        capturedExpandTarget.getOperatorType() == OlingoOperatorType.EXPAND
+        capturedExpandTarget.getNestedOperatorResults().size() == 2
+        def sliceLookupDoc = ((Document) replaceSliceResult.getStageObjects()[0]).get('$lookup', Document)
+        sliceLookupDoc.getList("pipeline", Bson) == [markerStage("replaced_expand_slice")]
+        replaceSliceResult.getNestedOperatorResults()[0].getNestedOperatorResults().collect { it.getOperatorType() } == [OlingoOperatorType.EXPAND]
     }
 }
