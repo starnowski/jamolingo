@@ -82,7 +82,12 @@ import org.bson.conversions.Bson;
  * $search-first rule. Custom aggregation pipeline enrichers registered on {@link UrlParserContext}
  * can inject stages before and after each operator (and mode pipeline), with root-scoped enrichers
  * overriding global enrichers at root and expand-scoped enrichers overriding global enrichers
- * inside $expand. Note: the $format query parameter is not supported yet and is currently ignored.
+ * inside $expand. Each enricher receives an immutable {@link
+ * CustomAggregationPipelineEnricherContext} snapshot of the accumulated pipeline stages, preceding
+ * operator results, target operator result (for AFTER hooks), active {@link UrlParserMode}, and
+ * active {@link EdmMongoContextFacade}, and AFTER enrichers can opt in via {@link
+ * OlingoOperatorResult#isReplaceTargetOperatorResult()} to replace or remove the target operator
+ * result in place. Note: the $format query parameter is not supported yet and is currently ignored.
  */
 public class UrlParser {
 

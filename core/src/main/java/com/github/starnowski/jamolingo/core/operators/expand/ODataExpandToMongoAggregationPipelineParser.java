@@ -51,11 +51,16 @@ import org.bson.conversions.Bson;
  * <p>This parser translates expansion requests into $lookup or $graphLookup stages depending on the
  * levels option. Custom aggregation pipeline enrichers registered on {@link ExpandParserContext}
  * (in the expand or global scope) execute within $lookup inner pipelines, with expand-scoped
- * enrichers taking priority over global enrichers per operator type and position. Because
- * $graphLookup stages do not have an inner document-level aggregation pipeline, configuring
- * expand-applicable custom enrichers when an expand item is handled by $graphLookup throws {@link
- * CannotHandleExpandWithCustomEnrichersByGraphLookupException}. Callers requiring enrichers on
- * multi-level expands should enable {@link
+ * enrichers taking priority over global enrichers per operator type and position. Each enricher
+ * receives an immutable {@link CustomAggregationPipelineEnricherContext} snapshot scoped to the
+ * current $lookup sub-pipeline (its accumulated stages and operator results, the target entity's
+ * {@link EdmMongoContextFacade}, the target operator result in AFTER hooks, and any propagated
+ * {@link UrlParserMode}), and AFTER enrichers can opt in via {@link
+ * OlingoOperatorResult#isReplaceTargetOperatorResult()} to replace or remove the target operator
+ * result in place. Because $graphLookup stages do not have an inner document-level aggregation
+ * pipeline, configuring expand-applicable custom enrichers when an expand item is handled by
+ * $graphLookup throws {@link CannotHandleExpandWithCustomEnrichersByGraphLookupException}. Callers
+ * requiring enrichers on multi-level expands should enable {@link
  * DefaultExpandParserContext.Builder#withUseLookupForLevelGreaterThanOne(boolean)}.
  */
 public class ODataExpandToMongoAggregationPipelineParser {
