@@ -24,6 +24,7 @@ public class DefaultCustomOperatorResult implements OlingoOperatorResult {
   private final List<UsedNavigationProperty> usedNavigationProperties;
   private final List<OlingoOperatorResult> nestedOperatorResults;
   private final Map<String, List<OlingoOperatorResult>> facetOperatorResults;
+  private final boolean replaceTargetOperatorResult;
 
   /**
    * Constructs a new DefaultCustomOperatorResult.
@@ -50,6 +51,48 @@ public class DefaultCustomOperatorResult implements OlingoOperatorResult {
       List<UsedNavigationProperty> usedNavigationProperties,
       List<OlingoOperatorResult> nestedOperatorResults,
       Map<String, List<OlingoOperatorResult>> facetOperatorResults) {
+    this(
+        operatorType,
+        stageObjects,
+        usedMongoDocumentProperties,
+        writtenMongoDocumentProperties,
+        addedMongoDocumentProperties,
+        removedMongoDocumentProperties,
+        documentShapeRedefined,
+        usedNavigationProperties,
+        nestedOperatorResults,
+        facetOperatorResults,
+        false);
+  }
+
+  /**
+   * Constructs a new DefaultCustomOperatorResult.
+   *
+   * @param operatorType the operator type (defaults to {@link OlingoOperatorType#CUSTOM} if null)
+   * @param stageObjects the list of MongoDB aggregation pipeline stages
+   * @param usedMongoDocumentProperties the list of MongoDB document properties read
+   * @param writtenMongoDocumentProperties the list of MongoDB document properties written
+   * @param addedMongoDocumentProperties the list of MongoDB document properties added
+   * @param removedMongoDocumentProperties the list of MongoDB document properties removed
+   * @param documentShapeRedefined true if the document shape is redefined, false otherwise
+   * @param usedNavigationProperties the list of navigation properties referenced
+   * @param nestedOperatorResults the ordered list of nested operator results
+   * @param facetOperatorResults the map of facet branch names to ordered operator results
+   * @param replaceTargetOperatorResult true to replace or remove the target operator result in
+   *     AFTER enrichers, false to append stages
+   */
+  public DefaultCustomOperatorResult(
+      OlingoOperatorType operatorType,
+      List<Bson> stageObjects,
+      List<String> usedMongoDocumentProperties,
+      List<String> writtenMongoDocumentProperties,
+      List<String> addedMongoDocumentProperties,
+      List<String> removedMongoDocumentProperties,
+      boolean documentShapeRedefined,
+      List<UsedNavigationProperty> usedNavigationProperties,
+      List<OlingoOperatorResult> nestedOperatorResults,
+      Map<String, List<OlingoOperatorResult>> facetOperatorResults,
+      boolean replaceTargetOperatorResult) {
     this.operatorType = operatorType != null ? operatorType : OlingoOperatorType.CUSTOM;
     this.stageObjects =
         stageObjects != null
@@ -81,6 +124,7 @@ public class DefaultCustomOperatorResult implements OlingoOperatorResult {
             ? Collections.unmodifiableList(new ArrayList<>(nestedOperatorResults))
             : Collections.emptyList();
     this.facetOperatorResults = copyFacetOperatorResults(facetOperatorResults);
+    this.replaceTargetOperatorResult = replaceTargetOperatorResult;
   }
 
   private static Map<String, List<OlingoOperatorResult>> copyFacetOperatorResults(
@@ -151,11 +195,17 @@ public class DefaultCustomOperatorResult implements OlingoOperatorResult {
   }
 
   @Override
+  public boolean isReplaceTargetOperatorResult() {
+    return replaceTargetOperatorResult;
+  }
+
+  @Override
   public boolean equals(Object o) {
     if (this == o) return true;
     if (o == null || getClass() != o.getClass()) return false;
     DefaultCustomOperatorResult that = (DefaultCustomOperatorResult) o;
     return documentShapeRedefined == that.documentShapeRedefined
+        && replaceTargetOperatorResult == that.replaceTargetOperatorResult
         && operatorType == that.operatorType
         && Objects.equals(stageObjects, that.stageObjects)
         && Objects.equals(usedMongoDocumentProperties, that.usedMongoDocumentProperties)
@@ -179,7 +229,8 @@ public class DefaultCustomOperatorResult implements OlingoOperatorResult {
         documentShapeRedefined,
         usedNavigationProperties,
         nestedOperatorResults,
-        facetOperatorResults);
+        facetOperatorResults,
+        replaceTargetOperatorResult);
   }
 
   @Override
@@ -205,6 +256,8 @@ public class DefaultCustomOperatorResult implements OlingoOperatorResult {
         + nestedOperatorResults
         + ", facetOperatorResults="
         + facetOperatorResults
+        + ", replaceTargetOperatorResult="
+        + replaceTargetOperatorResult
         + '}';
   }
 
@@ -230,6 +283,7 @@ public class DefaultCustomOperatorResult implements OlingoOperatorResult {
     private List<UsedNavigationProperty> usedNavigationProperties = Collections.emptyList();
     private List<OlingoOperatorResult> nestedOperatorResults = Collections.emptyList();
     private Map<String, List<OlingoOperatorResult>> facetOperatorResults = Collections.emptyMap();
+    private boolean replaceTargetOperatorResult = false;
 
     /** Creates a new Builder instance. */
     public Builder() {}
@@ -254,6 +308,7 @@ public class DefaultCustomOperatorResult implements OlingoOperatorResult {
       this.usedNavigationProperties = defaultCustomOperatorResult.usedNavigationProperties;
       this.nestedOperatorResults = defaultCustomOperatorResult.nestedOperatorResults;
       this.facetOperatorResults = defaultCustomOperatorResult.facetOperatorResults;
+      this.replaceTargetOperatorResult = defaultCustomOperatorResult.replaceTargetOperatorResult;
       return this;
     }
 
@@ -370,6 +425,19 @@ public class DefaultCustomOperatorResult implements OlingoOperatorResult {
     }
 
     /**
+     * Sets whether an AFTER enricher returning this result should replace (or remove when stages
+     * are empty) the target operator result instead of appending stages.
+     *
+     * @param replaceTargetOperatorResult true to replace or remove the target operator result,
+     *     false to append stages
+     * @return this builder
+     */
+    public Builder withReplaceTargetOperatorResult(boolean replaceTargetOperatorResult) {
+      this.replaceTargetOperatorResult = replaceTargetOperatorResult;
+      return this;
+    }
+
+    /**
      * Builds a new DefaultCustomOperatorResult instance.
      *
      * @return the created DefaultCustomOperatorResult
@@ -385,7 +453,8 @@ public class DefaultCustomOperatorResult implements OlingoOperatorResult {
           documentShapeRedefined,
           usedNavigationProperties,
           nestedOperatorResults,
-          facetOperatorResults);
+          facetOperatorResults,
+          replaceTargetOperatorResult);
     }
   }
 }
