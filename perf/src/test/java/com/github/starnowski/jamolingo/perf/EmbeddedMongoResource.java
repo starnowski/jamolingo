@@ -33,7 +33,7 @@ public class EmbeddedMongoResource implements QuarkusTestResourceLifecycleManage
                   Start.to(MongodArguments.class)
                       .initializedWith(MongodArguments.defaults().withUseNoJournal(false)))
               .build();
-      runningMongodProcess = mongod.start(Version.Main.V6_0);
+      runningMongodProcess = mongod.start(Version.V6_0_2);
 
       Map<String, String> config = new HashMap<>();
       config.put("quarkus.mongodb.connection-string", "mongodb://localhost:" + port);
