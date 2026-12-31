@@ -69,8 +69,8 @@
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>com.github.starnowski.jamolingo</groupId>
-            <artifactId>test-utils</artifactId>
+            <groupId>com.github.starnowski.jamolingo.test</groupId>
+            <artifactId>common</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

@@ -176,8 +176,8 @@
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>com.github.starnowski.jamolingo</groupId>
-                <artifactId>test-utils</artifactId>
+                <groupId>com.github.starnowski.jamolingo.test</groupId>
+                <artifactId>common</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
