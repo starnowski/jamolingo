@@ -16,6 +16,7 @@
 
     <modules>
         <module>common</module>
+        <module>quarkus</module>
     </modules>
 
     <properties>

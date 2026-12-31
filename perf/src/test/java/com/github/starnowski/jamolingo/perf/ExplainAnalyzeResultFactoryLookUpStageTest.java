@@ -4,10 +4,12 @@ import com.github.starnowski.jamolingo.junit5.MongoDocument;
 import com.github.starnowski.jamolingo.junit5.MongoSetup;
 import com.github.starnowski.jamolingo.junit5.QuarkusMongoDataLoaderExtension;
 import com.github.starnowski.jamolingo.junit5.SearchIndex;
+import com.github.starnowski.jamolingo.test.utils.quarkus.EmbeddedMongoResource;
 import com.mongodb.ExplainVerbosity;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoCollection;
 import io.quarkus.test.common.QuarkusTestResource;
+import io.quarkus.test.common.ResourceArg;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import java.io.IOException;
@@ -22,7 +24,10 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 @QuarkusTest
-@QuarkusTestResource(value = EmbeddedMongoResource.class, restrictToAnnotatedClass = true)
+@QuarkusTestResource(
+    value = EmbeddedMongoResource.class,
+    restrictToAnnotatedClass = true,
+    initArgs = @ResourceArg(name = EmbeddedMongoResource.MONGO_VERSION_ARG, value = "V6_0_2"))
 @ExtendWith(QuarkusMongoDataLoaderExtension.class)
 public class ExplainAnalyzeResultFactoryLookUpStageTest {
 

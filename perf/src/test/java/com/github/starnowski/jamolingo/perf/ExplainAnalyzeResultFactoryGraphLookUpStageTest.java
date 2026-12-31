@@ -6,6 +6,7 @@ import com.github.starnowski.jamolingo.junit5.QuarkusMongoDataLoaderExtension;
 import com.github.starnowski.jamolingo.junit5.SearchIndex;
 import com.github.starnowski.jamolingo.test.utils.MongoVersion;
 import com.github.starnowski.jamolingo.test.utils.MongoVersionResolver;
+import com.github.starnowski.jamolingo.test.utils.quarkus.EmbeddedMongoResource;
 import com.mongodb.ExplainVerbosity;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoCollection;

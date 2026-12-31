@@ -1,9 +1,9 @@
 package com.github.starnowski.jamolingo.compat.driver.operators.expand.nestedtree.mapping;
 
 import com.github.starnowski.jamolingo.AbstractItTest;
-import com.github.starnowski.jamolingo.EmbeddedMongoResource;
 import com.github.starnowski.jamolingo.core.api.EdmMongoContextFacade;
 import com.github.starnowski.jamolingo.core.operators.expand.ODataExpandToMongoAggregationPipelineParser;
+import com.github.starnowski.jamolingo.test.utils.quarkus.EmbeddedMongoResource;
 import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
 import org.apache.olingo.commons.api.edm.Edm;

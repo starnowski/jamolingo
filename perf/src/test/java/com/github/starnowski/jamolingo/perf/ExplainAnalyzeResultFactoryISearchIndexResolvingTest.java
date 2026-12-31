@@ -1,6 +1,6 @@
 package com.github.starnowski.jamolingo.perf;
 
-import static com.github.starnowski.jamolingo.perf.EmbeddedMongoResource.TEST_DATABASE;
+import static com.github.starnowski.jamolingo.test.utils.quarkus.EmbeddedMongoResource.TEST_DATABASE;
 
 import com.github.starnowski.jamolingo.junit5.MongoDocument;
 import com.github.starnowski.jamolingo.junit5.MongoSetup;

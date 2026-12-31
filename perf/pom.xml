@@ -73,6 +73,11 @@
             <artifactId>common</artifactId>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <groupId>com.github.starnowski.jamolingo.test</groupId>
+            <artifactId>quarkus</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
     <build>
         <plugins>
