@@ -4,6 +4,8 @@ import com.github.starnowski.jamolingo.junit5.MongoDocument;
 import com.github.starnowski.jamolingo.junit5.MongoSetup;
 import com.github.starnowski.jamolingo.junit5.QuarkusMongoDataLoaderExtension;
 import com.github.starnowski.jamolingo.junit5.SearchIndex;
+import com.github.starnowski.jamolingo.test.utils.MongoVersion;
+import com.github.starnowski.jamolingo.test.utils.MongoVersionResolver;
 import com.mongodb.ExplainVerbosity;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoCollection;
@@ -16,6 +18,7 @@ import java.util.List;
 import java.util.stream.Stream;
 import org.bson.Document;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -374,6 +377,8 @@ public class ExplainAnalyzeResultFactoryGraphLookUpStageTest {
       })
   public void shouldResolveGraphLookupMetadataWithoutIndexValueWithQueryPlannerWhenIndexWasAdded(
       List<Document> pipeline, ExplainAnalyzeGraphLookupResult expectedResult) throws IOException {
+    MongoVersion mongoVersion = MongoVersionResolver.resolve(mongoClient);
+    Assumptions.assumeTrue(mongoVersion.getMajor() == 6 && mongoVersion.getMinor() < 18);
     testResolve(pipeline, expectedResult, ExplainVerbosity.QUERY_PLANNER);
   }
 
