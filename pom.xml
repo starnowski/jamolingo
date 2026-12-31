@@ -16,6 +16,7 @@
         <module>perf</module>
         <module>demos</module>
         <module>junit5-mongo-extension-parent</module>
+        <module>test-utils</module>
     </modules>
 
 
@@ -172,6 +173,11 @@
             <dependency>
                 <groupId>com.github.starnowski.jamolingo</groupId>
                 <artifactId>beans</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.github.starnowski.jamolingo</groupId>
+                <artifactId>test-utils</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
