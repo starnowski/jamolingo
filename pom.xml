@@ -296,7 +296,7 @@
                         <configuration>
                             <deploymentName>jamolingo</deploymentName>
                             <ignorePublishedComponents>true</ignorePublishedComponents>
-                            <excludeArtifacts>compat-driver-5.x,demos,spring-boot-webapp,quarkus-webapp</excludeArtifacts>
+                            <excludeArtifacts>compat-driver-5.x,demos,spring-boot-webapp,quarkus-webapp,test-utils</excludeArtifacts>
                             <publishingServerId>maven-central-starnowski-jamolingo</publishingServerId>
                         </configuration>
                     </plugin>
