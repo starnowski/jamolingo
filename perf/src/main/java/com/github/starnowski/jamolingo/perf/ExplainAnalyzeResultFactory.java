@@ -1203,27 +1203,12 @@ public class ExplainAnalyzeResultFactory {
 
   private boolean isMinInfinity(BsonValue value) {
     if (value.getBsonType() == BsonType.MIN_KEY) return true;
-    if (value.isDouble() && value.asDouble().getValue() == Double.NEGATIVE_INFINITY) return true;
-    if (value.isString()) {
-      String s = value.asString().getValue();
-      return "-inf".equals(s) || "-inf.0".equals(s) || "-Infinity".equals(s);
-    }
-    return false;
+    return value.isDouble() && value.asDouble().getValue() == Double.NEGATIVE_INFINITY;
   }
 
   private boolean isMaxInfinity(BsonValue value) {
     if (value.getBsonType() == BsonType.MAX_KEY) return true;
-    if (value.isDouble() && value.asDouble().getValue() == Double.POSITIVE_INFINITY) return true;
-    if (value.isString()) {
-      String s = value.asString().getValue();
-      return "inf".equals(s)
-          || "+inf".equals(s)
-          || "inf.0".equals(s)
-          || "+inf.0".equals(s)
-          || "Infinity".equals(s)
-          || "+Infinity".equals(s);
-    }
-    return false;
+    return value.isDouble() && value.asDouble().getValue() == Double.POSITIVE_INFINITY;
   }
 
   private static final class DefaultExplainAnalyzeResult implements ExplainAnalyzeResult {
