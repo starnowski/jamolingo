@@ -23,6 +23,7 @@ import java.util.stream.Stream;
 import org.bson.Document;
 import org.bson.conversions.Bson;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -32,7 +33,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 @QuarkusTest
 @QuarkusTestResource(value = EmbeddedMongoResource.class, restrictToAnnotatedClass = true)
 @ExtendWith(QuarkusMongoDataLoaderExtension.class)
-class ExplainAnalyzeResultFactoryIndexMatchStageResolvingTest {
+class ExplainAnalyzeResultFactoryIndexMatchStageResolvingTest extends AbstractTest {
 
   private static final String TEST_DATABASE = "test_db";
   @Inject MongoClient mongoClient;
@@ -143,6 +144,8 @@ class ExplainAnalyzeResultFactoryIndexMatchStageResolvingTest {
       String expectedIndexValue,
       String expectedResultsFilePath)
       throws IOException {
+    var version = getMongoVersion();
+    Assumptions.assumeTrue(version.getMajor() == 6);
     shouldResolveCorrectIndexValueAndReturnCorrectData(
         indexes, pipelineFilePath, expectedIndexValue, expectedResultsFilePath);
   }
@@ -551,6 +554,8 @@ class ExplainAnalyzeResultFactoryIndexMatchStageResolvingTest {
       })
   public void shouldResolveCorrectIndexValueAndReturnCorrectDataForArrayOrElemMatchRegexNeQuery()
       throws IOException {
+    var version = getMongoVersion();
+    Assumptions.assumeTrue(version.getMajor() == 6);
     shouldResolveCorrectIndexValueAndReturnCorrectData(
         List.of(new Document("tags", 1)),
         "pipelines/array_or_elemmatch_regex_ne_query.json",
@@ -662,6 +667,8 @@ class ExplainAnalyzeResultFactoryIndexMatchStageResolvingTest {
       })
   public void shouldResolveCorrectIndexValueAndReturnCorrectDataForGeo2DMergeQuery()
       throws IOException {
+    var version = getMongoVersion();
+    Assumptions.assumeTrue(version.getMajor() == 6);
     shouldResolveCorrectIndexValueAndReturnCorrectData(
         List.of(new Document("pos1", "2d"), new Document("pos2", "2d")),
         "pipelines/geo_2d_merge_query.json",

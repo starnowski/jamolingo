@@ -26,7 +26,6 @@ public class EmbeddedMongoResource implements QuarkusTestResourceLifecycleManage
   public static final String TEST_DATABASE = "test_db";
   public static final String MONGO_VERSION_ARG = "mongoVersion";
   public static final String MONGO_VERSION_PROPERTY = "jamolingo.test.mongo.version";
-  public static final String DEFAULT_MONGO_VERSION_NAME = "V6_0";
   public static final IFeatureAwareVersion DEFAULT_MONGO_VERSION = Version.Main.V6_0;
 
   private TransitionWalker.ReachedState<RunningMongodProcess> runningMongodProcess;
