@@ -3,6 +3,7 @@ package com.github.starnowski.jamolingo.perf;
 import static com.github.starnowski.jamolingo.perf.ExplainAnalyzeResult.IndexValueRepresentation.*;
 
 import java.util.*;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.bson.*;
 import org.bson.conversions.Bson;
@@ -20,6 +21,12 @@ public class ExplainAnalyzeResultFactory {
   public ExplainAnalyzeResultFactory() {}
 
   private static final Logger logger = LoggerFactory.getLogger(ExplainAnalyzeResultFactory.class);
+
+  private static final Pattern MIN_INFINITY_BOUND_PATTERN =
+      Pattern.compile("^[\\[(]\\s*(?:-inf(?:\\.0)?|-Infinity)(?=\\s*,)");
+
+  private static final Pattern MAX_INFINITY_BOUND_PATTERN =
+      Pattern.compile("(?<=,)\\s*(?:\\+?inf(?:\\.0)?|\\+?Infinity)\\s*[\\])]$");
 
   private static final List<Bson> MATCH_2DSPHERE_STage = null;
 
@@ -366,11 +373,11 @@ public class ExplainAnalyzeResultFactory {
   }
 
   private boolean startWithInfinityKey(String range) {
-    return range.startsWith("(-inf.0") || range.startsWith("[-inf.0");
+    return MIN_INFINITY_BOUND_PATTERN.matcher(range).find();
   }
 
   private boolean endsWithInfinityKey(String range) {
-    return range.endsWith("inf.0)") || range.endsWith("inf.0]");
+    return MAX_INFINITY_BOUND_PATTERN.matcher(range).find();
   }
 
   private List<Bson> resolveMatchingStages(
@@ -424,10 +431,12 @@ public class ExplainAnalyzeResultFactory {
                   boolean minInfinity = startWithInfinityKey(parsableBound);
                   boolean maxInfinity = endsWithInfinityKey(parsableBound);
                   if (minInfinity) {
-                    parsableBound = parsableBound.replace("[-inf.0", "[0");
+                    parsableBound =
+                        MIN_INFINITY_BOUND_PATTERN.matcher(parsableBound).replaceFirst("[0");
                   }
                   if (maxInfinity) {
-                    parsableBound = parsableBound.replace("inf.0]", "0]");
+                    parsableBound =
+                        MAX_INFINITY_BOUND_PATTERN.matcher(parsableBound).replaceFirst(" 0]");
                   }
                   org.bson.BsonArray bsonArray = org.bson.BsonArray.parse(parsableBound);
                   if (minInfinity) {
@@ -1182,7 +1191,7 @@ public class ExplainAnalyzeResultFactory {
     if (value.isDouble() && value.asDouble().getValue() == Double.NEGATIVE_INFINITY) return true;
     if (value.isString()) {
       String s = value.asString().getValue();
-      return "-inf.0".equals(s) || "-Infinity".equals(s);
+      return "-inf".equals(s) || "-inf.0".equals(s) || "-Infinity".equals(s);
     }
     return false;
   }
@@ -1192,7 +1201,12 @@ public class ExplainAnalyzeResultFactory {
     if (value.isDouble() && value.asDouble().getValue() == Double.POSITIVE_INFINITY) return true;
     if (value.isString()) {
       String s = value.asString().getValue();
-      return "inf.0".equals(s) || "Infinity".equals(s);
+      return "inf".equals(s)
+          || "+inf".equals(s)
+          || "inf.0".equals(s)
+          || "+inf.0".equals(s)
+          || "Infinity".equals(s)
+          || "+Infinity".equals(s);
     }
     return false;
   }
