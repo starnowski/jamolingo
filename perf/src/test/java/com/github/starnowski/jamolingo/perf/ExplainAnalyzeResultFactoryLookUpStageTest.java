@@ -9,7 +9,6 @@ import com.mongodb.ExplainVerbosity;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoCollection;
 import io.quarkus.test.common.QuarkusTestResource;
-import io.quarkus.test.common.ResourceArg;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import java.io.IOException;
@@ -24,10 +23,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 @QuarkusTest
-@QuarkusTestResource(
-    value = EmbeddedMongoResource.class,
-    restrictToAnnotatedClass = true,
-    initArgs = @ResourceArg(name = EmbeddedMongoResource.MONGO_VERSION_ARG, value = "V6_0_2"))
+@QuarkusTestResource(value = EmbeddedMongoResource.class, restrictToAnnotatedClass = true)
 @ExtendWith(QuarkusMongoDataLoaderExtension.class)
 public class ExplainAnalyzeResultFactoryLookUpStageTest {
 
