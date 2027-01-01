@@ -89,16 +89,14 @@ public class EmbeddedMongoResource implements QuarkusTestResourceLifecycleManage
   @Override
   public Map<String, String> start() {
     try {
-      int port = 27018;
+      var net =
+          Net.builder()
+              .isIpv6(de.flapdoodle.net.Net.localhostIsIPv6())
+              .port(de.flapdoodle.net.Net.freeServerPort())
+              .build();
       Mongod mongod =
           Mongod.builder()
-              .net(
-                  Start.to(Net.class)
-                      .initializedWith(
-                          Net.builder()
-                              .port(port)
-                              .isIpv6(de.flapdoodle.net.Net.localhostIsIPv6())
-                              .build()))
+              .net(Start.to(Net.class).initializedWith(net))
               .mongodArguments(
                   Start.to(MongodArguments.class)
                       .initializedWith(MongodArguments.defaults().withUseNoJournal(false)))
@@ -106,7 +104,7 @@ public class EmbeddedMongoResource implements QuarkusTestResourceLifecycleManage
       runningMongodProcess = mongod.start(mongoVersion);
 
       Map<String, String> config = new HashMap<>();
-      config.put("quarkus.mongodb.connection-string", "mongodb://localhost:" + port);
+      config.put("quarkus.mongodb.connection-string", "mongodb://localhost:" + net.getPort());
       return config;
 
     } catch (Exception e) {
