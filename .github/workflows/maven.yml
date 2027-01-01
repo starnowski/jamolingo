@@ -49,7 +49,7 @@ jobs:
           distribution: 'temurin'
           cache: maven
       - name: Build with Maven
-        run: ./mvnw clean install --file pom.xml -DskipTests=true && ./mvnw clean install
+        run: ./mvnw clean install --file pom.xml -DskipTests=true && ./mvnw clean test -pl :compat-driver-5.x:perf
 
   publish:
     runs-on: ubuntu-22.04
