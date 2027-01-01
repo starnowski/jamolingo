@@ -150,6 +150,36 @@ class ExplainAnalyzeResultFactoryIndexMatchStageResolvingTest extends AbstractTe
         indexes, pipelineFilePath, expectedIndexValue, expectedResultsFilePath);
   }
 
+  @ParameterizedTest
+  @MethodSource("provideShouldResolveCorrectIndexValueAndReturnCorrectData")
+  @MongoSetup(
+      mongoDocuments = {
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = "docs",
+            bsonFilePath = "data/doc1.json"),
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = "docs",
+            bsonFilePath = "data/doc2.json"),
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = "docs",
+            bsonFilePath = "data/doc3.json")
+      })
+  public void
+      shouldResolveCorrectIndexValueAndReturnCorrectDataForSimpleExactMathForMongoVersionMajor7OrLater(
+          List<Document> indexes,
+          String pipelineFilePath,
+          String expectedIndexValue,
+          String expectedResultsFilePath)
+          throws IOException {
+    var version = getMongoVersion();
+    Assumptions.assumeTrue(version.getMajor() >= 7);
+    shouldResolveCorrectIndexValueAndReturnCorrectData(
+        indexes, pipelineFilePath, expectedIndexValue, expectedResultsFilePath);
+  }
+
   public static Stream<Arguments>
       provideShouldResolveCorrectIndexValueAndReturnCorrectDataForOrQuery() {
     return Stream.of(
@@ -569,6 +599,34 @@ class ExplainAnalyzeResultFactoryIndexMatchStageResolvingTest extends AbstractTe
         @MongoDocument(
             database = TEST_DATABASE,
             collection = "docs",
+            bsonFilePath = "data/doc_array_1.json"),
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = "docs",
+            bsonFilePath = "data/doc_array_2.json"),
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = "docs",
+            bsonFilePath = "data/doc_array_3.json")
+      })
+  public void
+      shouldResolveCorrectIndexValueAndReturnCorrectDataForArrayOrElemMatchRegexNeQueryForMongoVersionMajor7OrLater()
+          throws IOException {
+    var version = getMongoVersion();
+    Assumptions.assumeTrue(version.getMajor() >= 7);
+    shouldResolveCorrectIndexValueAndReturnCorrectData(
+        List.of(new Document("tags", 1)),
+        "pipelines/array_or_elemmatch_regex_ne_query.json",
+        "FETCH + IXSCAN",
+        "results/array_or_elemmatch_regex_ne_query_result.json");
+  }
+
+  @Test
+  @MongoSetup(
+      mongoDocuments = {
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = "docs",
             bsonFilePath = "data/doc_geo_1.json"),
         @MongoDocument(
             database = TEST_DATABASE,
@@ -669,6 +727,30 @@ class ExplainAnalyzeResultFactoryIndexMatchStageResolvingTest extends AbstractTe
       throws IOException {
     var version = getMongoVersion();
     Assumptions.assumeTrue(version.getMajor() == 6);
+    shouldResolveCorrectIndexValueAndReturnCorrectData(
+        List.of(new Document("pos1", "2d"), new Document("pos2", "2d")),
+        "pipelines/geo_2d_merge_query.json",
+        "FETCH + IXSCAN",
+        "results/geo_2d_merge_result.json");
+  }
+
+  @Test
+  @MongoSetup(
+      mongoDocuments = {
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = "docs",
+            bsonFilePath = "data/doc_geo_2d_merge_1.json"),
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = "docs",
+            bsonFilePath = "data/doc_geo_2d_merge_2.json")
+      })
+  public void
+      shouldResolveCorrectIndexValueAndReturnCorrectDataForGeo2DMergeQueryForMongoVersionMajor7OrLater()
+          throws IOException {
+    var version = getMongoVersion();
+    Assumptions.assumeTrue(version.getMajor() >= 7);
     shouldResolveCorrectIndexValueAndReturnCorrectData(
         List.of(new Document("pos1", "2d"), new Document("pos2", "2d")),
         "pipelines/geo_2d_merge_query.json",
