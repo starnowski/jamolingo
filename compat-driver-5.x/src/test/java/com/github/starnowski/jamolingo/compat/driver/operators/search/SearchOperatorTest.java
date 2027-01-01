@@ -1,7 +1,6 @@
 package com.github.starnowski.jamolingo.compat.driver.operators.search;
 
 import com.github.starnowski.jamolingo.AbstractItTest;
-import com.github.starnowski.jamolingo.MongoAtlasResource;
 import com.github.starnowski.jamolingo.core.operators.search.DefaultODataSearchToMongoAtlasSearchOptions;
 import com.github.starnowski.jamolingo.core.operators.search.ODataSearchToMongoAtlasSearchLookupParser;
 import com.github.starnowski.jamolingo.core.operators.search.ODataSearchToMongoAtlasSearchOptions;
@@ -12,6 +11,7 @@ import com.github.starnowski.jamolingo.core.operators.search.SearchOperatorResul
 import com.github.starnowski.jamolingo.junit5.AtlasSearchIndex;
 import com.github.starnowski.jamolingo.junit5.MongoDocument;
 import com.github.starnowski.jamolingo.junit5.MongoSetup;
+import com.github.starnowski.jamolingo.test.utils.quarkus.MongoAtlasResource;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
