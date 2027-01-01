@@ -31,10 +31,13 @@ public class ExplainAnalyzeResultFactory {
   private static final List<Bson> MATCH_2DSPHERE_STage = null;
 
   /**
-   * Builds an {@link ExplainAnalyzeResult} from the provided MongoDB explain document. Supports
-   * standard query plans (including deterministic plan resolution for wildcard indexes, multikey
-   * array bounds, binary/UUID, and date values) and Atlas Search ($search stage), extracting index
-   * usage, derived index match stages, and raw index scan stage documents.
+   * Builds an {@link ExplainAnalyzeResult} from the provided MongoDB explain document across
+   * MongoDB 6, 7, and 8+ formats. Supports standard query plans (including deterministic plan
+   * resolution for wildcard indexes, multikey array bounds, infinity bounds in both -inf.0/inf.0
+   * and -inf/inf formats, binary/UUID, and date values) and Atlas Search ($search stage),
+   * extracting index usage, derived index match stages, and normalized raw index scan stage
+   * documents (with volatile stage-level namespace metadata such as nss stripped without mutating
+   * the input document).
    *
    * @param explain the MongoDB explain document
    * @return the explain analyze result, or null if the query planner or winning plan info is
@@ -137,7 +140,19 @@ public class ExplainAnalyzeResultFactory {
   }
 
   private Set<Bson> returnSetOrNull(Bson bson) {
-    return bson == null ? null : Set.of(bson);
+    return bson == null ? null : Set.of(normalizeRawIndexDocument(bson));
+  }
+
+  private Bson normalizeRawIndexDocument(Bson bson) {
+    if (bson instanceof Document) {
+      Document doc = (Document) bson;
+      if (doc.containsKey("nss")) {
+        Document copy = new Document(doc);
+        copy.remove("nss");
+        return copy;
+      }
+    }
+    return bson;
   }
 
   private Document resolveWinningPlan(Document queryPlanner) {
