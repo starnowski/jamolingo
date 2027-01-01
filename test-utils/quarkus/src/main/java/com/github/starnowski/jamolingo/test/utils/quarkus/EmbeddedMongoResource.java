@@ -14,17 +14,23 @@ import java.util.Map;
 
 /**
  * Quarkus test resource lifecycle manager that starts and stops an embedded MongoDB instance via
- * Flapdoodle. Uses Version.Main.V6_0 by default and supports overriding the version via the
- * mongoVersion resource argument (e.g. "V6_0_2", "6.0.2", "V7_0", or "7.0").
+ * Flapdoodle. Resolves the MongoDB version in the following precedence order:
+ *
+ * <p>1. Explicit mongoVersion resource argument via Quarkus ResourceArg (e.g. "V6_0_2", "6.0.2",
+ * "V7_0", or "7.0"). 2. JVM system property jamolingo.test.mongo.version (resolved against
+ * de.flapdoodle.embed.mongo.distribution.Version and Version.Main, e.g. "V6_0_15" or "V6_0"). 3.
+ * Default Version.Main.V6_0.
  */
 public class EmbeddedMongoResource implements QuarkusTestResourceLifecycleManager {
 
   public static final String TEST_DATABASE = "test_db";
   public static final String MONGO_VERSION_ARG = "mongoVersion";
+  public static final String MONGO_VERSION_PROPERTY = "jamolingo.test.mongo.version";
+  public static final String DEFAULT_MONGO_VERSION_NAME = "V6_0";
   public static final IFeatureAwareVersion DEFAULT_MONGO_VERSION = Version.Main.V6_0;
 
   private TransitionWalker.ReachedState<RunningMongodProcess> runningMongodProcess;
-  private IFeatureAwareVersion mongoVersion = DEFAULT_MONGO_VERSION;
+  private IFeatureAwareVersion mongoVersion;
 
   @Override
   public void init(Map<String, String> initArgs) {
@@ -37,12 +43,29 @@ public class EmbeddedMongoResource implements QuarkusTestResourceLifecycleManage
   }
 
   /**
-   * Returns the MongoDB version configured for this resource instance.
+   * Returns the MongoDB version configured for this resource instance. If no explicit resource
+   * argument was set via init, resolves the version from the jamolingo.test.mongo.version system
+   * property, falling back to Version.Main.V6_0.
    *
    * @return the configured IFeatureAwareVersion
    */
   public IFeatureAwareVersion getMongoVersion() {
-    return mongoVersion;
+    return mongoVersion != null ? mongoVersion : resolveDefaultVersion();
+  }
+
+  /**
+   * Resolves the default MongoDB version from the jamolingo.test.mongo.version system property,
+   * falling back to DEFAULT_MONGO_VERSION (Version.Main.V6_0) when unset or blank.
+   *
+   * @return the resolved IFeatureAwareVersion
+   * @throws IllegalArgumentException if the system property is set to an unsupported version value
+   */
+  public static IFeatureAwareVersion resolveDefaultVersion() {
+    String propertyValue = System.getProperty(MONGO_VERSION_PROPERTY);
+    if (propertyValue == null || propertyValue.isBlank()) {
+      return DEFAULT_MONGO_VERSION;
+    }
+    return resolveVersion(propertyValue);
   }
 
   /**
@@ -101,7 +124,7 @@ public class EmbeddedMongoResource implements QuarkusTestResourceLifecycleManage
                   Start.to(MongodArguments.class)
                       .initializedWith(MongodArguments.defaults().withUseNoJournal(false)))
               .build();
-      runningMongodProcess = mongod.start(mongoVersion);
+      runningMongodProcess = mongod.start(getMongoVersion());
 
       Map<String, String> config = new HashMap<>();
       config.put("quarkus.mongodb.connection-string", "mongodb://localhost:" + net.getPort());
