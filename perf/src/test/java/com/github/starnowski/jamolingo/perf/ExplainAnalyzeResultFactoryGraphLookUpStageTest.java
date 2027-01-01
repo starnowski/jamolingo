@@ -379,7 +379,7 @@ public class ExplainAnalyzeResultFactoryGraphLookUpStageTest {
   public void shouldResolveGraphLookupMetadataWithoutIndexValueWithQueryPlannerWhenIndexWasAdded(
       List<Document> pipeline, ExplainAnalyzeGraphLookupResult expectedResult) throws IOException {
     MongoVersion mongoVersion = MongoVersionResolver.resolve(mongoClient);
-    Assumptions.assumeTrue(mongoVersion.getMajor() == 6 && mongoVersion.getMinor() < 18);
+    Assumptions.assumeTrue(mongoVersion.getMajor() == 6 && mongoVersion.getPatch() < 18);
     testResolve(pipeline, expectedResult, ExplainVerbosity.QUERY_PLANNER);
   }
 

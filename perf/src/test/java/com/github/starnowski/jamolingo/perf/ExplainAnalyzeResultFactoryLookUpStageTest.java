@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.stream.Stream;
 import org.bson.Document;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -25,7 +26,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 @QuarkusTest
 @QuarkusTestResource(value = EmbeddedMongoResource.class, restrictToAnnotatedClass = true)
 @ExtendWith(QuarkusMongoDataLoaderExtension.class)
-public class ExplainAnalyzeResultFactoryLookUpStageTest {
+public class ExplainAnalyzeResultFactoryLookUpStageTest extends AbstractTest {
 
   private static final String TEST_DATABASE = "test_db";
   private static final String TEST_COLLECTION = "docs";
@@ -821,6 +822,29 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
   public void shouldResolveCorrectIndexValueWhenIndexWasAdded(
       List<Document> pipeline, ExplainAnalyzeLookupResult explainAnalyzeLookupResult)
       throws IOException {
+    var version = getMongoVersion();
+    Assumptions.assumeTrue(version.getMajor() == 6 && version.getPatch() <= 15);
+    test(pipeline, explainAnalyzeLookupResult, ExplainVerbosity.QUERY_PLANNER);
+  }
+
+  @ParameterizedTest
+  @MethodSource("provideShouldResolveCorrectIndexValueWhenIndexWasAdded")
+  @MongoSetup(
+      indexes = {
+        @SearchIndex(database = TEST_DATABASE, collection = TEST_COLLECTION, fieldName = "parent")
+      },
+      mongoDocuments = {
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = TEST_COLLECTION,
+            bsonFilePath = "data/lookup1.json")
+      })
+  public void shouldResolveCorrectIndexValueWhenIndexWasAddedForMongoVersionWithoutSBE(
+      List<Document> pipeline, ExplainAnalyzeLookupResult explainAnalyzeLookupResult)
+      throws IOException {
+    var version = getMongoVersion();
+    Assumptions.assumeTrue(
+        (version.getMajor() == 6 && version.getPatch() > 15) || version.getMajor() >= 7);
     test(pipeline, explainAnalyzeLookupResult, ExplainVerbosity.QUERY_PLANNER);
   }
 
@@ -837,6 +861,27 @@ public class ExplainAnalyzeResultFactoryLookUpStageTest {
   public void shouldResolveCorrectIndexValueWhenIndexWasNotAdded(
       List<Document> pipeline, ExplainAnalyzeLookupResult explainAnalyzeLookupResult)
       throws IOException {
+    var version = getMongoVersion();
+    Assumptions.assumeTrue(version.getMajor() == 6 && version.getPatch() <= 15);
+    test(pipeline, explainAnalyzeLookupResult, ExplainVerbosity.QUERY_PLANNER);
+  }
+
+  @ParameterizedTest
+  @MethodSource("provideShouldResolveCorrectIndexValueWhenIndexWasNotAdded")
+  @MongoSetup(
+      indexes = {@SearchIndex(database = TEST_DATABASE, collection = TEST_COLLECTION)},
+      mongoDocuments = {
+        @MongoDocument(
+            database = TEST_DATABASE,
+            collection = TEST_COLLECTION,
+            bsonFilePath = "data/lookup1.json")
+      })
+  public void shouldResolveCorrectIndexValueWhenIndexWasNotAddedForMongoVersionWithoutSBE(
+      List<Document> pipeline, ExplainAnalyzeLookupResult explainAnalyzeLookupResult)
+      throws IOException {
+    var version = getMongoVersion();
+    Assumptions.assumeTrue(
+        (version.getMajor() == 6 && version.getPatch() > 15) || version.getMajor() >= 7);
     test(pipeline, explainAnalyzeLookupResult, ExplainVerbosity.QUERY_PLANNER);
   }
 
