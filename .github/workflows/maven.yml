@@ -33,7 +33,7 @@ jobs:
   mongo-8:
     runs-on: ubuntu-22.04
     name: "Run mongo version 8"
-    needs: [build, mongo-8]
+    needs: [build]
     services:
       mongodb:
         # Required for spring tests
@@ -49,7 +49,7 @@ jobs:
           distribution: 'temurin'
           cache: maven
       - name: Build with Maven
-        run: ./mvnw clean install --file pom.xml -DskipTests=true && ./mvnw clean test -pl :compat-driver-5.x:perf
+        run: ./mvnw clean install --file pom.xml -DskipTests=true && ./mvnw test -P mongo-8 -pl :compat-driver-5.x,:perf
 
   publish:
     runs-on: ubuntu-22.04
