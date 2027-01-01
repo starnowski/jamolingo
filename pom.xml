@@ -333,5 +333,13 @@
                 <jamolingo.test.mongo.atlas.version>7.0.11</jamolingo.test.mongo.atlas.version>
             </properties>
         </profile>
+        <profile>
+            <id>mongo-8</id>
+            <properties>
+                <jamolingo.test.mongo.version>V8_3_2</jamolingo.test.mongo.version>
+                <!-- No mongodb/mongodb-atlas-local Docker image exists for MongoDB 6 -->
+                <jamolingo.test.mongo.atlas.version>8.3.8</jamolingo.test.mongo.atlas.version>
+            </properties>
+        </profile>
     </profiles>
 </project>
