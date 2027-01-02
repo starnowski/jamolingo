@@ -2,6 +2,7 @@ package com.github.starnowski.jamolingo.junit5;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.github.starnowski.jamolingo.test.utils.quarkus.EmbeddedMongoResource;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.model.IndexOptions;
 import io.quarkus.test.common.QuarkusTestResource;

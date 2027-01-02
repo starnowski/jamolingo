@@ -3,6 +3,7 @@ package com.github.starnowski.jamolingo.perf;
 import static com.github.starnowski.jamolingo.perf.ExplainAnalyzeResult.IndexValueRepresentation.*;
 
 import java.util.*;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.bson.*;
 import org.bson.conversions.Bson;
@@ -21,13 +22,22 @@ public class ExplainAnalyzeResultFactory {
 
   private static final Logger logger = LoggerFactory.getLogger(ExplainAnalyzeResultFactory.class);
 
+  private static final Pattern MIN_INFINITY_BOUND_PATTERN =
+      Pattern.compile("^[\\[(]\\s*(?:-inf(?:\\.0)?|-Infinity)(?=\\s*,)");
+
+  private static final Pattern MAX_INFINITY_BOUND_PATTERN =
+      Pattern.compile("(?<=,)\\s*(?:\\+?inf(?:\\.0)?|\\+?Infinity)\\s*[\\])]$");
+
   private static final List<Bson> MATCH_2DSPHERE_STage = null;
 
   /**
-   * Builds an {@link ExplainAnalyzeResult} from the provided MongoDB explain document. Supports
-   * standard query plans (including deterministic plan resolution for wildcard indexes, multikey
-   * array bounds, binary/UUID, and date values) and Atlas Search ($search stage), extracting index
-   * usage, derived index match stages, and raw index scan stage documents.
+   * Builds an {@link ExplainAnalyzeResult} from the provided MongoDB explain document across
+   * MongoDB 6, 7, and 8+ formats. Supports standard query plans (including deterministic plan
+   * resolution for wildcard indexes, multikey array bounds, infinity bounds in both -inf.0/inf.0
+   * and -inf/inf formats, binary/UUID, and date values) and Atlas Search ($search stage),
+   * extracting index usage, derived index match stages, and normalized raw index scan stage
+   * documents (with volatile stage-level namespace metadata such as nss stripped without mutating
+   * the input document).
    *
    * @param explain the MongoDB explain document
    * @return the explain analyze result, or null if the query planner or winning plan info is
@@ -130,7 +140,19 @@ public class ExplainAnalyzeResultFactory {
   }
 
   private Set<Bson> returnSetOrNull(Bson bson) {
-    return bson == null ? null : Set.of(bson);
+    return bson == null ? null : Set.of(normalizeRawIndexDocument(bson));
+  }
+
+  private Bson normalizeRawIndexDocument(Bson bson) {
+    if (bson instanceof Document) {
+      Document doc = (Document) bson;
+      if (doc.containsKey("nss")) {
+        Document copy = new Document(doc);
+        copy.remove("nss");
+        return copy;
+      }
+    }
+    return bson;
   }
 
   private Document resolveWinningPlan(Document queryPlanner) {
@@ -366,11 +388,11 @@ public class ExplainAnalyzeResultFactory {
   }
 
   private boolean startWithInfinityKey(String range) {
-    return range.startsWith("(-inf.0") || range.startsWith("[-inf.0");
+    return MIN_INFINITY_BOUND_PATTERN.matcher(range).find();
   }
 
   private boolean endsWithInfinityKey(String range) {
-    return range.endsWith("inf.0)") || range.endsWith("inf.0]");
+    return MAX_INFINITY_BOUND_PATTERN.matcher(range).find();
   }
 
   private List<Bson> resolveMatchingStages(
@@ -424,10 +446,12 @@ public class ExplainAnalyzeResultFactory {
                   boolean minInfinity = startWithInfinityKey(parsableBound);
                   boolean maxInfinity = endsWithInfinityKey(parsableBound);
                   if (minInfinity) {
-                    parsableBound = parsableBound.replace("[-inf.0", "[0");
+                    parsableBound =
+                        MIN_INFINITY_BOUND_PATTERN.matcher(parsableBound).replaceFirst("[0");
                   }
                   if (maxInfinity) {
-                    parsableBound = parsableBound.replace("inf.0]", "0]");
+                    parsableBound =
+                        MAX_INFINITY_BOUND_PATTERN.matcher(parsableBound).replaceFirst(" 0]");
                   }
                   org.bson.BsonArray bsonArray = org.bson.BsonArray.parse(parsableBound);
                   if (minInfinity) {
@@ -1179,22 +1203,12 @@ public class ExplainAnalyzeResultFactory {
 
   private boolean isMinInfinity(BsonValue value) {
     if (value.getBsonType() == BsonType.MIN_KEY) return true;
-    if (value.isDouble() && value.asDouble().getValue() == Double.NEGATIVE_INFINITY) return true;
-    if (value.isString()) {
-      String s = value.asString().getValue();
-      return "-inf.0".equals(s) || "-Infinity".equals(s);
-    }
-    return false;
+    return value.isDouble() && value.asDouble().getValue() == Double.NEGATIVE_INFINITY;
   }
 
   private boolean isMaxInfinity(BsonValue value) {
     if (value.getBsonType() == BsonType.MAX_KEY) return true;
-    if (value.isDouble() && value.asDouble().getValue() == Double.POSITIVE_INFINITY) return true;
-    if (value.isString()) {
-      String s = value.asString().getValue();
-      return "inf.0".equals(s) || "Infinity".equals(s);
-    }
-    return false;
+    return value.isDouble() && value.asDouble().getValue() == Double.POSITIVE_INFINITY;
   }
 
   private static final class DefaultExplainAnalyzeResult implements ExplainAnalyzeResult {

@@ -37,7 +37,9 @@ public interface ExplainAnalyzeResult {
 
   /**
    * Returns the set of raw index scan stage documents (for example, IXSCAN stages) extracted from
-   * the query execution plan.
+   * the query execution plan. Volatile stage-level metadata that differs across MongoDB versions or
+   * planner paths (such as the nss field emitted outside SUBPLAN on MongoDB 7/8+) is normalized so
+   * equivalent index scans compare equal.
    *
    * @return the set of raw index stage documents, or null if no index scan stage was resolved
    */

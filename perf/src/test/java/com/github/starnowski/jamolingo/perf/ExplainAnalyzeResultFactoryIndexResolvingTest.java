@@ -3,6 +3,7 @@ package com.github.starnowski.jamolingo.perf;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.github.starnowski.jamolingo.junit5.QuarkusMongoDataLoaderExtension;
+import com.github.starnowski.jamolingo.test.utils.quarkus.EmbeddedMongoResource;
 import com.mongodb.ExplainVerbosity;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoCollection;

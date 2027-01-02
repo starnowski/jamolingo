@@ -4,7 +4,6 @@ import static com.github.starnowski.jamolingo.AbstractItTest.TEST_DATABASE;
 import static com.github.starnowski.jamolingo.compat.driver.operators.expand.nestedtree.ExpandOperatorWithHandlingTreeRelationsTestProperties.*;
 
 import com.github.starnowski.jamolingo.AbstractItTest;
-import com.github.starnowski.jamolingo.MongoAtlasResource;
 import com.github.starnowski.jamolingo.common.beans.KeyValue;
 import com.github.starnowski.jamolingo.core.operators.apply.ApplySearchToMongoPipelineParser;
 import com.github.starnowski.jamolingo.core.operators.apply.ODataApplyToMongoAtlasSearchPipelineParser;
@@ -16,6 +15,7 @@ import com.github.starnowski.jamolingo.core.operators.search.ODataSearchToMongoA
 import com.github.starnowski.jamolingo.core.operators.search.SearchDocumentForQueryStringFactory;
 import com.github.starnowski.jamolingo.core.operators.search.SearchDocumentForQueryStringFactory.QueryStringParsingResult;
 import com.github.starnowski.jamolingo.junit5.*;
+import com.github.starnowski.jamolingo.test.utils.quarkus.MongoAtlasResource;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;

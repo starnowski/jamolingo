@@ -1,7 +1,6 @@
 package com.github.starnowski.jamolingo.compat.driver.operators.skip;
 
 import com.github.starnowski.jamolingo.AbstractItTest;
-import com.github.starnowski.jamolingo.EmbeddedMongoResource;
 import com.github.starnowski.jamolingo.core.operators.OlingoOperatorType;
 import com.github.starnowski.jamolingo.core.operators.url.DefaultUrlParserContext;
 import com.github.starnowski.jamolingo.core.operators.url.UrlParser;
@@ -10,6 +9,7 @@ import com.github.starnowski.jamolingo.core.operators.url.UrlParserMode;
 import com.github.starnowski.jamolingo.core.operators.url.UrlResult;
 import com.github.starnowski.jamolingo.junit5.MongoDocument;
 import com.github.starnowski.jamolingo.junit5.MongoSetup;
+import com.github.starnowski.jamolingo.test.utils.quarkus.EmbeddedMongoResource;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;

@@ -345,3 +345,71 @@ Unlike `$lookup`, MongoDB 6.0's `$graphLookup` stage always runs in the classic 
 
 - `ExplainAnalyzeResultFactory#resolveGraphLookUpIndexes(Document)` discovers both top-level `$graphLookup` stages in `stages[]` and `$graphLookup` stages nested inside `$lookup.pipeline[]` in execution order, reading `indexesUsed`/`collectionScans` when present (for forward compatibility) and returning `indexValue = null` / `indexName = null` on MongoDB 6.0.
 - `ExplainAnalyzeResultFactory#tryEnrichGraphLookUpIndexesByIndexDefinitions(Document, IndexDefinitionSupplier)` statically enriches unresolved `$graphLookup` stages by validating index definitions supplied for each stage's `connectToField` against the target foreign namespace.
+
+#### Why SBE `$lookup` index tests fail after upgrading `de.flapdoodle.embed.mongo` from `3.5.4` to `4.33.0` (MongoDB 6.0.2 vs 6.0.27)
+
+After upgrading `de.flapdoodle.embed.mongo` from `3.5.4` to `4.33.0` in `perf/pom.xml`, `ExplainAnalyzeResultFactoryLookUpStageTest` began failing on all 10 SBE `$lookup` test cases even though `EmbeddedMongoResource` still requested `Version.Main.V6_0`.
+
+##### 1. Silent MongoDB 6.0 patch version bump
+
+`Version.Main.V6_0` in Flapdoodle maps to the latest MongoDB 6.0 patch release known to that Flapdoodle release:
+
+- **Flapdoodle `3.5.4`**: `Version.Main.V6_0` resolved to **MongoDB `6.0.2`**.
+- **Flapdoodle `4.33.0`**: `Version.Main.V6_0` resolves to **MongoDB `6.0.27`** (`Version.Main.V6_0` is also deprecated in `4.33.0`).
+
+##### 2. Root Cause: SBE disabled by default starting in MongoDB 6.0.18 (`SERVER-94166`)
+
+In **MongoDB 6.0.18**, MongoDB disabled the **Slot-Based Execution (SBE)** query engine by default across the 6.0 release line under Jira ticket [SERVER-94166](https://jira.mongodb.org/browse/SERVER-94166) (*"Disable the SBE query engine in v6.0"*) due to SBE bugs in 6.0 (such as `SERVER-91570`).
+
+As a consequence, on MongoDB `6.0.27`, simple equality `$lookup` pipelines are no longer pushed down into SBE as `EQ_LOOKUP` stages (`explainVersion: "2"`). Instead, MongoDB falls back to the classic aggregation engine (`explainVersion: "1"`):
+
+```json
+{
+  "explainVersion": "1",
+  "stages": [
+    {
+      "$cursor": {
+        "queryPlanner": {
+          "namespace": "test_db.docs",
+          "winningPlan": { "stage": "COLLSCAN", "direction": "forward" },
+          "rejectedPlans": []
+        }
+      }
+    },
+    {
+      "$lookup": {
+        "from": "docs",
+        "as": "children",
+        "localField": "_id",
+        "foreignField": "parent"
+      }
+    }
+  ],
+  "serverInfo": {
+    "version": "6.0.27"
+  }
+}
+```
+
+##### 3. Impact on `ExplainAnalyzeResultFactoryLookUpStageTest`
+
+Under `ExplainVerbosity.QUERY_PLANNER`, classic `$lookup` stages omit `strategy`, `indexName`, `indexesUsed`, and `collectionScans`:
+
+- All **10** SBE `QUERY_PLANNER` test cases (`shouldResolveCorrectIndexValueWhenIndexWasAdded` and `shouldResolveCorrectIndexValueWhenIndexWasNotAdded`) fail because they expect SBE `EQ_LOOKUP` results (`FETCH_IXSCAN` / `IndexedLoopJoin` with `indexName`, or `COLLSCAN` / `HashJoin`), whereas `ExplainAnalyzeResultFactory#resolveLookUpIndexes(Document)` parses the classic `$lookup` stage and returns `indexValue = null`, `strategy = null`, `indexName = null`.
+- All **28** remaining tests in `ExplainAnalyzeResultFactoryLookUpStageTest` (classic `EXECUTION_STATS`, classic `QUERY_PLANNER` expecting `null`, and static index enrichment via `tryEnrichLookUpIndexesByIndexDefinitions`) continue to pass.
+
+##### 4. Verification on MongoDB `7.0.34` (`Version.Main.V7_0`) and `IDHACK` + `$lookup` behavior
+
+Switching `EmbeddedMongoResource` to `Version.Main.V7_0` in Flapdoodle `4.33.0` starts **MongoDB `7.0.34`**, which **also** defaults to `"internalQueryFrameworkControl": "forceClassicEngine"` (as reported directly in `explain.serverParameters`, following [SERVER-94735](https://jira.mongodb.org/browse/SERVER-94735) in later 7.0.x patch releases). Consequently, `7.0.34` with default parameters exhibits the exact same classic-engine fallback (`explainVersion: "1"`) and fails the same 10 SBE `QUERY_PLANNER` test cases in `ExplainAnalyzeResultFactoryLookUpStageTest`.
+
+Dynamically enabling SBE at runtime via `admin.runCommand({ setParameter: 1, internalQueryFrameworkControl: "trySbeRestricted" })` (and restoring `"was"` in a `finally` block) works without restarting `mongod` or setting `enableTestCommands`, and fixes **7 of the 10** failing SBE tests (35/38 passing). However, the **3** cases whose pipeline starts with `{"$match": {"_id": 1}}` still fall back to the classic engine (`explainVersion: "1"`) under both `"trySbeRestricted"` and `"trySbeEngine"`:
+
+- On MongoDB 7.0, a single-document `_id` equality `$match` hits the specialized **`IDHACK`** fast path (`$cursor.queryPlanner.winningPlan: { "stage": "IDHACK" }`), which executes on the classic engine and does not push subsequent `$lookup` stages down to SBE `EQ_LOOKUP`.
+- Pipelines without `IDHACK` (standalone `$lookup`, chained `$lookup` + `$lookup`, mixed chained `$lookup`, and `$lookup` + `$addFields`) are pushed down to SBE `EQ_LOOKUP` (`explainVersion: "2"`) as expected once `trySbeRestricted` is enabled.
+
+##### 5. Options to resolve
+
+1. **Test `Version.Main.V8_0`** in `perf`'s `EmbeddedMongoResource` (MongoDB 8.0 uses `internalQueryFrameworkControl: "trySbeRestricted"` by default, pushing equality `$lookup` down to SBE `EQ_LOOKUP`).
+2. **Explicitly enable SBE on `7.0.34` (or `6.0.27`)** via `MongodArguments` (`--setParameter internalQueryFrameworkControl=trySbeRestricted` or `trySbeEngine`), noting that default MongoDB `6.0.18+` and `7.0.34` servers run `$lookup` on the classic engine unless configured otherwise.
+3. **Pin an earlier patch version** (e.g., `6.0.2` or an early `7.0.x` build) where SBE was enabled by default.
+4. **Separate SBE vs. classic integration tests** or cover `EQ_LOOKUP` via unit tests (already present in `ExplainAnalyzeResultFactoryLookUpStageUnitTest`) while using `EXECUTION_STATS` / static enrichment for live integration tests against modern default-configured `6.0.x`/`7.0.x` servers.
